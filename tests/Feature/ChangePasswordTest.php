@@ -258,6 +258,18 @@ class ChangePasswordTest extends TestCase
             'The most privileged credential in the institute changed without proof of the old one.');
     }
 
+    /**
+     * The tests above mount the component on its own, which never touches the
+     * layout. The page named a layout that did not exist and answered every
+     * real visit with a 500 while they all passed.
+     */
+    public function test_the_owner_can_open_the_screen(): void
+    {
+        Auth::guard('superadmin')->login(SuperAdmin::firstOrFail());
+
+        $this->get('/superadmin/change-password')->assertOk()->assertSee('Current password');
+    }
+
     /** Signed out, the screen is not reachable at all. */
     public function test_a_guest_cannot_reach_either_screen(): void
     {
