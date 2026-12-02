@@ -51,6 +51,9 @@ class RolePermissionSeeder extends Seeder
             // register is taken against.
             'attendance.manage',
             'leads.manage',
+            // In the rotation for new leads, but NOT leads.all: an officer
+            // sees the leads handed to them and nobody else's.
+            'leads.receive',
             // Note: NOT students.manage, officers enrol students but do not
             // edit an existing student's identity (see Permissions::CATALOG).
         ]);

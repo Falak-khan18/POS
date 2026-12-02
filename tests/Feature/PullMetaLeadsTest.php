@@ -65,7 +65,7 @@ class PullMetaLeadsTest extends TestCase
         $this->assertSame('+923001234567', $lead->phone);
         $this->assertSame('a@x.pk', $lead->email);
         $this->assertSame('Web Dev Nov', $lead->course_interest);
-        $this->assertSame('meta', $lead->source);
+        $this->assertSame('meta', $lead->source); // no platform reported
         $this->assertSame('111', $lead->external_id);
         $this->assertSame('Which City?: Lahore', $lead->notes);
         $this->assertSame('2026-11-10 09:30:00', $lead->created_at->toDateTimeString());
@@ -109,6 +109,37 @@ class PullMetaLeadsTest extends TestCase
         $this->assertSame(2, Lead::withTrashed()->count());
         $this->assertSame('contacted', Lead::where('external_id', '1')->value('stage'));
         $this->assertTrue(Lead::withTrashed()->where('external_id', '2')->firstOrFail()->trashed());
+    }
+
+    public function test_the_platform_says_whether_a_lead_came_from_facebook_or_instagram(): void
+    {
+        $this->fakeMeta([Http::response(['data' => [
+            $this->lead('1', ['full_name' => 'Ayesha'], ['platform' => 'fb']),
+            $this->lead('2', ['full_name' => 'Bilal'], ['platform' => 'ig']),
+            $this->lead('3', ['full_name' => 'Chand']),
+        ]])]);
+
+        $this->artisan('leads:pull-meta')->assertSuccessful();
+
+        $this->assertSame(
+            ['1' => 'facebook', '2' => 'instagram', '3' => 'meta'],
+            Lead::orderBy('external_id')->pluck('source', 'external_id')->all(),
+        );
+        Http::assertSent(fn (Request $r) => str_contains($r->data()['fields'] ?? '', 'platform'));
+    }
+
+    public function test_an_older_meta_lead_learns_its_platform_and_keeps_everything_else(): void
+    {
+        $this->fakeMeta([Http::response(['data' => [
+            $this->lead('1', ['full_name' => 'Ayesha'], ['platform' => 'ig']),
+        ]])]);
+        Lead::create(['name' => 'Ayesha', 'external_id' => '1', 'source' => 'meta', 'stage' => 'contacted', 'stage_changed_at' => now()]);
+
+        $this->artisan('leads:pull-meta', ['--days' => 30])->assertSuccessful();
+
+        $lead = Lead::firstOrFail();
+        $this->assertSame('instagram', $lead->source);
+        $this->assertSame('contacted', $lead->stage);
     }
 
     public function test_a_failed_run_fails_without_leaking_the_token(): void

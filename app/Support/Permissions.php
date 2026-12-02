@@ -65,9 +65,17 @@ final class Permissions
         // Leads are prospects, not records the institute is accountable for, so
         // the front desk works them out of the box.
         'leads.manage' => ['Manage leads',                              'Registrations and Fees'],
+        // New leads are handed out one at a time, in turn, to the active staff
+        // whose role holds this. Take it off a role to take its people out of
+        // the rotation without closing the Leads page to them.
+        'leads.receive' => ['Receive new leads in turn',                'Registrations and Fees'],
         'staff.view' => ['View staff and roles',                    'People and Catalog'],
         'staff.manage' => ['Manage staff, roles and permissions',     'People and Catalog'],
         'scope.all' => ['See ALL students, not only own-enrolled', 'Data scope'],
+        // Without this a person sees only the leads assigned to them. With it
+        // they see everyone's, who each is assigned to and who contacted it,
+        // and can hand a lead to somebody else.
+        'leads.all' => ['See ALL leads, not only own-assigned',    'Data scope'],
         'settings.manage' => ['Manage institute settings',               'Administration'],
         'datamodel.view' => ['View data model and ERD',                 'Administration'],
     ];

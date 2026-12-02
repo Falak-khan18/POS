@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Lead;
+use App\Services\LeadRotation;
 use Illuminate\Console\Command;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Carbon;
@@ -41,8 +42,12 @@ class PullMetaLeads extends Command
     /** Seconds re-read on every run, for leads Meta lists a little late. */
     private const OVERLAP = 600;
 
-    public function handle(): int
+    private LeadRotation $rotation;
+
+    public function handle(LeadRotation $rotation): int
     {
+        $this->rotation = $rotation;
+
         $pageId = (string) config('services.meta.page_id');
         $token = (string) config('services.meta.token');
 
@@ -71,7 +76,7 @@ class PullMetaLeads extends Command
                 }
 
                 $leads = $this->all($graph, $form['id'].'/leads', [
-                    'fields' => 'id,created_time,field_data,ad_name,campaign_name',
+                    'fields' => 'id,created_time,field_data,ad_name,campaign_name,platform',
                     'filtering' => json_encode([
                         ['field' => 'time_created', 'operator' => 'GREATER_THAN', 'value' => $since],
                     ]),
@@ -123,7 +128,16 @@ class PullMetaLeads extends Command
     private function store(array $data, ?string $formName): bool
     {
         $lead = Lead::withTrashed()->firstOrNew(['external_id' => mb_substr((string) $data['id'], 0, 80)]);
+        $source = $this->source($data['platform'] ?? null);
+
         if ($lead->exists) {
+            // Leads pulled before the platform was asked for say only "meta".
+            // A run with --days fills in which one they came from; nothing else
+            // about a lead somebody may already be working is touched.
+            if ($lead->source === 'meta' && $source !== 'meta') {
+                $lead->forceFill(['source' => $source])->saveQuietly();
+            }
+
             return false;
         }
 
@@ -166,9 +180,10 @@ class PullMetaLeads extends Command
             'email' => $email === null ? null : mb_substr($email, 0, 120),
             'course_interest' => mb_substr((string) ($data['campaign_name'] ?? $data['ad_name'] ?? $formName), 0, 120) ?: null,
             'notes' => $notes !== '' ? $notes : null,
-            'source' => 'meta',
+            'source' => $source,
             'stage' => 'unread',
             'stage_changed_at' => now(),
+            'assigned_to' => $this->rotation->next()?->id,
         ]);
 
         // When the person filled the form in, so older leads brought in with
@@ -180,5 +195,15 @@ class PullMetaLeads extends Command
         $lead->save();
 
         return true;
+    }
+
+    /** Meta reports where the form was filled in as `fb` or `ig`. */
+    private function source(mixed $platform): string
+    {
+        return match (strtolower(trim((string) $platform))) {
+            'fb', 'facebook' => 'facebook',
+            'ig', 'instagram' => 'instagram',
+            default => 'meta',
+        };
     }
 }

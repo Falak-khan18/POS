@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -40,13 +41,36 @@ class Lead extends Model
     protected $fillable = [
         'name', 'phone', 'email', 'source', 'external_id', 'course_interest',
         'notes', 'stage', 'stage_changed_at', 'created_by',
+        'assigned_to', 'contacted_by', 'contacted_at',
     ];
 
-    protected $casts = ['stage_changed_at' => 'datetime'];
+    protected $casts = ['stage_changed_at' => 'datetime', 'contacted_at' => 'datetime'];
 
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** Whose list the lead is on. Removed staff still resolve to a name. */
+    public function assignee(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_to')->withTrashed();
+    }
+
+    /** The login that moved the lead to Contacted. */
+    public function contacter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'contacted_by')->withTrashed();
+    }
+
+    /** Staff see the leads assigned to them; leads.all sees everyone's. */
+    public function scopeVisibleTo(Builder $q, User $user): Builder
+    {
+        if ($user->hasPermission('leads.all')) {
+            return $q;
+        }
+
+        return $q->where('assigned_to', $user->id);
     }
 
     public function stageLabel(): string
