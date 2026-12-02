@@ -52,11 +52,16 @@ return new class extends Migration
     {
         DB::table('role_permissions')->whereIn('permission_key', ['leads.receive', 'leads.all'])->delete();
 
+        // The keys go first: MySQL uses the (assigned_to, stage) index to back
+        // the assigned_to key, and refuses to drop it while the key stands.
+        Schema::table('leads', function (Blueprint $table) {
+            $table->dropForeign(['assigned_to']);
+            $table->dropForeign(['contacted_by']);
+        });
+
         Schema::table('leads', function (Blueprint $table) {
             $table->dropIndex(['assigned_to', 'stage']);
-            $table->dropConstrainedForeignId('assigned_to');
-            $table->dropConstrainedForeignId('contacted_by');
-            $table->dropColumn('contacted_at');
+            $table->dropColumn(['assigned_to', 'contacted_by', 'contacted_at']);
         });
     }
 };
