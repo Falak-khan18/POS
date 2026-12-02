@@ -29,7 +29,7 @@ use Livewire\Volt\Component;
  *   thief's session alive would defeat the act entirely.
  *   Attempts are rate limited, because the current-password field is an oracle.
  */
-new #[Layout('components.layouts.superadmin')] class extends Component {
+new #[Layout('components.layouts.super')] class extends Component {
     public string $current = '';
     public string $pw1 = '';
     public string $pw2 = '';
