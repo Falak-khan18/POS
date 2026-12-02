@@ -21,6 +21,7 @@ class Lead extends Model
         'demo' => 'Demo / workshop',
         'interested' => 'Interested',
         'not_interested' => 'Not interested',
+        'not_eligible' => 'Not eligible',
         'won' => 'Won',
         'closed' => 'Closed',
     ];
@@ -32,6 +33,7 @@ class Lead extends Model
         'outline_shared' => ['Outline shared', ['outline_shared']],
         'demo' => ['Demo / workshop', ['demo']],
         'interest' => ['Interested / Not interested', ['interested', 'not_interested']],
+        'not_eligible' => ['Not eligible', ['not_eligible']],
         'done' => ['Won & closed', ['won', 'closed']],
     ];
 
