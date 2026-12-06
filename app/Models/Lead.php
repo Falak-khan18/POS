@@ -27,6 +27,9 @@ class Lead extends Model
         'closed' => 'Closed',
     ];
 
+    /** Stages a lead is finished in: nobody is working it any more. */
+    public const FINISHED = ['won', 'closed', 'not_interested', 'not_eligible'];
+
     /** The tabs on the Leads screen, each showing one or more stages. */
     public const TABS = [
         'unread' => ['Initial (Unread)', ['unread']],
@@ -87,6 +90,12 @@ class Lead extends Model
         }
 
         return $q->where(fn ($w) => $w->where('assigned_to', $user->id)->orWhereNull('assigned_to'));
+    }
+
+    /** Leads still being worked: not won, closed, not interested or not eligible. */
+    public function scopeOpen(Builder $q): Builder
+    {
+        return $q->whereNotIn('stage', self::FINISHED);
     }
 
     public function stageLabel(): string
