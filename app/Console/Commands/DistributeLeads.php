@@ -25,7 +25,7 @@ class DistributeLeads extends Command
     public function handle(LeadRotation $rotation): int
     {
         if ($rotation->members()->isEmpty()) {
-            $this->error('Nobody is set to receive leads. Give a role "Receive new leads in turn" first.');
+            $this->error('Nobody is set to receive leads. Switch somebody on under "Gets leads" on the super admin Staff page first.');
 
             return self::FAILURE;
         }

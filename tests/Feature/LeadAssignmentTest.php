@@ -232,6 +232,53 @@ class LeadAssignmentTest extends TestCase
         $this->assertSame([$this->saiqa->id, $abdullah->id], app(LeadRotation::class)->members()->pluck('id')->all());
     }
 
+    public function test_switching_someone_off_can_share_their_open_leads_among_the_others(): void
+    {
+        $a = $this->lead('A', $this->ali);
+        $b = $this->lead('B', $this->ali, 'contacted');
+        $c = $this->lead('C', $this->ali, 'demo');
+        $won = $this->lead('Won one', $this->ali, 'won');
+        $mine = $this->lead('Eman own', $this->eman);
+
+        $owner = SuperAdmin::create(['name' => 'Owner', 'username' => 'owner', 'email' => 'o@x.pk', 'password' => 'secret-pass', 'is_active' => true]);
+        Auth::guard('superadmin')->login($owner);
+
+        // Asks first, and Cancel changes nothing.
+        Volt::test('superadmin.staff')
+            ->call('toggleLeads', $this->ali->id)
+            ->assertSet('leadsOffId', $this->ali->id)
+            ->assertSee('Share their open leads among the others')
+            ->call('cancelLeadsOff');
+        $this->assertTrue($this->ali->fresh()->receives_leads);
+
+        Volt::test('superadmin.staff')
+            ->call('toggleLeads', $this->ali->id)
+            ->call('switchOffLeads', true);
+
+        $this->assertFalse($this->ali->fresh()->receives_leads);
+        $this->assertSame(
+            ['A' => $this->eman->id, 'B' => $this->saiqa->id, 'C' => $this->eman->id],
+            Lead::whereIn('id', [$a->id, $b->id, $c->id])->orderBy('id')->pluck('assigned_to', 'name')->all(),
+        );
+        $this->assertSame($this->ali->id, $won->fresh()->assigned_to);
+        $this->assertSame($this->eman->id, $mine->fresh()->assigned_to);
+    }
+
+    public function test_switching_someone_off_can_leave_them_their_leads(): void
+    {
+        $a = $this->lead('A', $this->ali);
+
+        $owner = SuperAdmin::create(['name' => 'Owner', 'username' => 'owner', 'email' => 'o@x.pk', 'password' => 'secret-pass', 'is_active' => true]);
+        Auth::guard('superadmin')->login($owner);
+
+        Volt::test('superadmin.staff')
+            ->call('toggleLeads', $this->ali->id)
+            ->call('switchOffLeads', false);
+
+        $this->assertFalse($this->ali->fresh()->receives_leads);
+        $this->assertSame($this->ali->id, $a->fresh()->assigned_to);
+    }
+
     public function test_someone_whose_role_cannot_work_leads_cannot_be_switched_on(): void
     {
         $role = Role::create(['id' => 'accounts', 'name' => 'Accounts', 'tone' => 'navy']);

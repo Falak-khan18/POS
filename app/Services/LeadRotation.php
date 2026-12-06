@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Lead;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -55,5 +56,33 @@ class LeadRotation
         }
 
         return $user;
+    }
+
+    /**
+     * Share somebody's open leads out among the people in the rotation, oldest
+     * first, carrying on the turn from where it stands. Call it once they are
+     * out of the rotation, or some come straight back to them. Finished leads
+     * (won, closed, not interested, not eligible) stay with them as a record.
+     *
+     * @return array<string, int> How many each person got, by name.
+     */
+    public function handOver(User $from): array
+    {
+        if ($this->members()->isEmpty()) {
+            return [];
+        }
+
+        $given = [];
+        Lead::open()->where('assigned_to', $from->id)
+            ->orderBy('created_at')->orderBy('id')->select('id')
+            ->chunkById(500, function ($leads) use (&$given) {
+                foreach ($leads as $lead) {
+                    $user = $this->next();
+                    Lead::whereKey($lead->id)->update(['assigned_to' => $user->id]);
+                    $given[$user->name] = ($given[$user->name] ?? 0) + 1;
+                }
+            });
+
+        return $given;
     }
 }

@@ -1,7 +1,9 @@
 <?php
 
+use App\Models\Lead;
 use App\Models\User;
 use App\Services\Audit;
+use App\Services\LeadRotation;
 use App\Services\Impersonation;
 use App\Services\RecordRemoval;
 use App\Support\Concerns\ConfirmsDangerously;
@@ -35,6 +37,9 @@ new #[Layout('components.layouts.super')] class extends Component {
     /** The active state the open toggle dialog was opened against. */
     public bool $toggleFrom = false;
 
+    /** Who is being switched off "Gets leads" while they still hold open leads. */
+    public ?int $leadsOffId = null;
+
     private function actor(): User|\App\Models\SuperAdmin
     {
         return auth()->guard('superadmin')->user();
@@ -60,9 +65,17 @@ new #[Layout('components.layouts.super')] class extends Component {
             ->orderBy('name')
             ->get();
 
+        $leadsOff = $this->leadsOffId ? User::find($this->leadsOffId) : null;
+
         return [
             'users' => $users,
             'removal' => app(RecordRemoval::class),
+            'leadsOff' => $leadsOff,
+            'leadsOffOpen' => $leadsOff ? Lead::open()->where('assigned_to', $leadsOff->id)->count() : 0,
+            // Everyone who would share the leads: the rotation without them.
+            'leadsOffOthers' => $leadsOff
+                ? app(LeadRotation::class)->members()->reject(fn ($m) => $m->id === $leadsOff->id)->pluck('name')
+                : collect(),
         ];
     }
 
@@ -288,7 +301,54 @@ new #[Layout('components.layouts.super')] class extends Component {
             return;
         }
 
-        $on = ! $u->receives_leads;
+        // Switching off somebody who still holds open leads asks what becomes
+        // of them: they can keep working them, or the leads can be shared out
+        // among everyone else in the rotation.
+        if ($u->receives_leads && Lead::open()->where('assigned_to', $u->id)->exists()) {
+            $this->leadsOffId = $u->id;
+
+            return;
+        }
+
+        $this->setLeads($u, ! $u->receives_leads);
+        $this->dispatch('bbt-toast', tone: 'ok', title: $u->name,
+            msg: $u->receives_leads ? 'Now gets new leads in turn.' : 'No longer gets new leads.');
+    }
+
+    /** Answer the switch-off question: share their open leads out, or leave them be. */
+    public function switchOffLeads(bool $share): void
+    {
+        $u = $this->leadsOffId ? User::find($this->leadsOffId) : null;
+        $this->leadsOffId = null;
+        if (! $u || ! $u->receives_leads) {
+            return;
+        }
+
+        $this->setLeads($u, false);
+
+        $given = $share ? app(LeadRotation::class)->handOver($u) : [];
+        if ($given) {
+            Audit::record('Open leads shared out', $this->actor(), [
+                'subject' => $u,
+                'subject_label' => $u->username.' · '.$u->name,
+                'field' => 'assigned_to',
+                'context' => ['leads' => array_sum($given), 'given' => $given],
+            ]);
+        }
+
+        $this->dispatch('bbt-toast', tone: 'ok', title: $u->name.' no longer gets new leads',
+            msg: $given
+                ? array_sum($given).' open leads shared out: '.collect($given)->map(fn ($n, $name) => "{$name} {$n}")->implode(', ').'.'
+                : 'They keep the leads they already have.');
+    }
+
+    public function cancelLeadsOff(): void
+    {
+        $this->leadsOffId = null;
+    }
+
+    private function setLeads(User $u, bool $on): void
+    {
         $u->forceFill(['receives_leads' => $on])->save();
 
         Audit::record($on ? 'Added to the lead rotation' : 'Taken out of the lead rotation', $this->actor(), [
@@ -298,9 +358,6 @@ new #[Layout('components.layouts.super')] class extends Component {
             'old_value' => $on ? 'no' : 'yes',
             'new_value' => $on ? 'yes' : 'no',
         ]);
-
-        $this->dispatch('bbt-toast', tone: 'ok', title: $u->name,
-            msg: $on ? 'Now gets new leads in turn.' : 'No longer gets new leads.');
     }
 
     public function dismissIssued(): void
@@ -428,6 +485,38 @@ new #[Layout('components.layouts.super')] class extends Component {
             </table>
         </div>
     </div>
+
+    {{-- Switching off "Gets leads" for someone who still holds open leads --}}
+    @if ($leadsOff)
+        <div class="drawer-backdrop" style="z-index:90" wire:click="cancelLeadsOff"></div>
+        <div style="position:fixed;z-index:91;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;pointer-events:none">
+            <div class="card" style="width:100%;max-width:470px;pointer-events:auto;padding:0;overflow:hidden">
+                <div style="padding:20px 22px;border-bottom:1px solid var(--border);background:var(--surface2)">
+                    <div style="font-size:var(--fs-md);font-weight:800;color:var(--ink)">Stop new leads for {{ $leadsOff->name }}</div>
+                </div>
+                <div style="padding:20px 22px;font-size:var(--fs-sm);color:var(--ink2);line-height:1.6">
+                    {{ $leadsOff->name }} still has <b>{{ number_format($leadsOffOpen) }}</b> open {{ \Illuminate\Support\Str::plural('lead', $leadsOffOpen) }}
+                    (not won, closed, not interested or not eligible). What should happen to them?
+                    @if ($leadsOffOthers->isEmpty())
+                        <div style="margin-top:12px;color:var(--due)">Nobody else gets leads right now, so there is no one to share them with.</div>
+                    @else
+                        <div style="margin-top:12px;font-size:var(--fs-xs);color:var(--muted)">
+                            Shared in turn between {{ $leadsOffOthers->implode(', ') }}. Finished leads stay with {{ $leadsOff->name }}.
+                        </div>
+                    @endif
+                </div>
+                <div style="display:flex;flex-direction:column;gap:8px;padding:16px 22px;border-top:1px solid var(--border);background:var(--surface2)">
+                    <button class="btn btn-primary" wire:click="switchOffLeads(true)" wire:loading.attr="disabled" @disabled($leadsOffOthers->isEmpty())>
+                        Share their open leads among the others
+                    </button>
+                    <button class="btn btn-ghost" wire:click="switchOffLeads(false)" wire:loading.attr="disabled">
+                        Let them keep their leads
+                    </button>
+                    <button class="btn btn-ghost" wire:click="cancelLeadsOff">Cancel</button>
+                </div>
+            </div>
+        </div>
+    @endif
 
     @include('partials.danger-dialog')
 </div>
