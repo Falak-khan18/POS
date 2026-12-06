@@ -297,6 +297,18 @@ td.tnum, th.tnum { white-space: nowrap; }
    four lines in a squeezed column; the stage picker needs room for its longest label. */
 .table td.lead-interest { min-width:170px; }
 .lead-stage { min-width:160px; }
+/* Superadmin Leads: one card per person in the rotation, which doubles as the
+   filter for their leads. */
+.lead-rota { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr)); gap:12px; margin-bottom:18px; }
+.lead-rota-card { display:flex; flex-direction:column; gap:12px; padding:14px 16px; text-align:left; cursor:pointer;
+                  background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:var(--sh1);
+                  font:inherit; color:inherit; transition:border-color .15s, box-shadow .15s; }
+.lead-rota-card:hover { border-color:var(--border2); }
+.lead-rota-card.is-active { border-color:var(--iris); box-shadow:0 0 0 3px var(--iris-bg); }
+.lead-rota-stats { display:flex; gap:18px; }
+.lead-rota-stats b { display:block; font-size:var(--fs-lg); font-weight:800; color:var(--ink); line-height:1.1; }
+.lead-rota-stats span { font-size:var(--fs-2xs); color:var(--muted); }
+.lead-person { display:flex; align-items:center; gap:8px; white-space:nowrap; }
 /* Two lines, then ellipsis. Widening Student pushed the longest course titles
    to three lines, and a row whose height depends on its course title makes a
    list impossible to scan by eye. Two lines carries every seeded title but the
