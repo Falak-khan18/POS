@@ -34,9 +34,9 @@ class LeadAssignmentTest extends TestCase
         // them out so the rotation is exactly the three people below.
         User::query()->update(['is_active' => false]);
 
-        $this->eman = User::factory()->create(['name' => 'Eman', 'role_id' => 'officer']);
-        $this->ali = User::factory()->create(['name' => 'Ali Raza', 'role_id' => 'officer']);
-        $this->saiqa = User::factory()->create(['name' => 'Saiqa', 'role_id' => 'officer']);
+        $this->eman = User::factory()->create(['name' => 'Eman', 'role_id' => 'officer', 'receives_leads' => true]);
+        $this->ali = User::factory()->create(['name' => 'Ali Raza', 'role_id' => 'officer', 'receives_leads' => true]);
+        $this->saiqa = User::factory()->create(['name' => 'Saiqa', 'role_id' => 'officer', 'receives_leads' => true]);
     }
 
     private function lead(string $name, ?User $to, string $stage = 'unread'): Lead
@@ -208,5 +208,63 @@ class LeadAssignmentTest extends TestCase
         Volt::actingAs($this->eman)->test('pages.leads')->call('setTab', 'contacted')->assertDontSee('Old Lead');
         Volt::actingAs($admin)->test('pages.leads')->call('setTab', 'contacted')
             ->assertSeeInOrder(['Old Lead', 'Ali Raza']);
+    }
+
+    public function test_only_the_people_switched_on_get_new_leads(): void
+    {
+        $this->ali->update(['receives_leads' => false]);
+        $abdullah = User::factory()->create(['name' => 'Muhammad Abdullah', 'role_id' => 'officer']);
+        $rotation = app(LeadRotation::class);
+
+        $this->assertSame([$this->eman->id, $this->saiqa->id], $rotation->members()->pluck('id')->all());
+
+        $owner = SuperAdmin::create(['name' => 'Owner', 'username' => 'owner', 'email' => 'o@x.pk', 'password' => 'secret-pass', 'is_active' => true]);
+        Auth::guard('superadmin')->login($owner);
+
+        Volt::test('superadmin.staff')
+            ->assertSee('Gets leads')
+            ->call('toggleLeads', $abdullah->id)
+            ->call('toggleLeads', $this->eman->id);
+
+        $this->assertTrue($abdullah->fresh()->receives_leads);
+        $this->assertFalse($this->eman->fresh()->receives_leads);
+        $this->assertSame([$this->saiqa->id, $abdullah->id], app(LeadRotation::class)->members()->pluck('id')->all());
+    }
+
+    public function test_someone_whose_role_cannot_work_leads_cannot_be_switched_on(): void
+    {
+        $role = \App\Models\Role::create(['id' => 'accounts', 'name' => 'Accounts', 'tone' => 'navy']);
+        $clerk = User::factory()->create(['name' => 'Clerk', 'role_id' => $role->id]);
+
+        $owner = SuperAdmin::create(['name' => 'Owner', 'username' => 'owner', 'email' => 'o@x.pk', 'password' => 'secret-pass', 'is_active' => true]);
+        Auth::guard('superadmin')->login($owner);
+
+        Volt::test('superadmin.staff')->call('toggleLeads', $clerk->id);
+
+        $this->assertFalse($clerk->fresh()->receives_leads);
+    }
+
+    public function test_staff_comment_on_a_lead_and_the_admin_sees_who_wrote_it(): void
+    {
+        $admin = User::factory()->create(['name' => 'Boss', 'role_id' => 'admin']);
+        $lead = $this->lead('Ayesha', $this->eman);
+        $other = $this->lead('Bilal', $this->ali);
+
+        Volt::actingAs($this->eman)->test('pages.leads')
+            ->assertSee('Comment')
+            ->call('saveComment', $lead->id, '  Call back after 5pm  ');
+
+        $lead->refresh();
+        $this->assertSame('Call back after 5pm', $lead->comment);
+        $this->assertSame($this->eman->id, $lead->commented_by);
+
+        Volt::actingAs($admin)->test('pages.leads')->assertSeeInOrder(['Ayesha', 'Call back after 5pm', 'Eman']);
+
+        Volt::actingAs($this->eman)->test('pages.leads')->call('saveComment', $lead->id, '');
+        $this->assertNull($lead->fresh()->comment);
+        $this->assertNull($lead->fresh()->commented_by);
+
+        $this->expectException(ModelNotFoundException::class);
+        Volt::actingAs($this->eman)->test('pages.leads')->call('saveComment', $other->id, 'Not mine');
     }
 }

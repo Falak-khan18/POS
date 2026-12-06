@@ -50,10 +50,10 @@ class RolePermissionSeeder extends Seeder
             // it out of the box even though they cannot edit the catalog the
             // register is taken against.
             'attendance.manage',
+            // NOT leads.all: an officer sees the leads handed to them and
+            // nobody else's. Who takes a turn at new leads is chosen person by
+            // person on the super admin's Staff page (users.receives_leads).
             'leads.manage',
-            // In the rotation for new leads, but NOT leads.all: an officer
-            // sees the leads handed to them and nobody else's.
-            'leads.receive',
             // Note: NOT students.manage, officers enrol students but do not
             // edit an existing student's identity (see Permissions::CATALOG).
         ]);

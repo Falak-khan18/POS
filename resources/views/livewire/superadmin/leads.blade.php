@@ -71,7 +71,7 @@ new #[Layout('components.layouts.super')] class extends Component {
         $counts = $scoped()->selectRaw('stage, count(*) as n')->groupBy('stage')->pluck('n', 'stage');
 
         $leads = $scoped()->whereIn('stage', Lead::TABS[$this->tab][1])
-            ->with(['assignee:id,name', 'contacter:id,name'])
+            ->with(['assignee:id,name', 'contacter:id,name', 'commenter:id,name'])
             ->when($term !== '', fn ($q) => $q->where(fn ($w) => $w
                 ->where('name', 'like', '%'.$term.'%')
                 ->orWhere('phone', 'like', '%'.$term.'%')
@@ -183,6 +183,7 @@ new #[Layout('components.layouts.super')] class extends Component {
                 <thead>
                     <tr>
                         <th>Lead</th>
+                        <th>Comment</th>
                         <th>Interested in</th>
                         <th>Received</th>
                         <th>Assigned to</th>
@@ -200,6 +201,16 @@ new #[Layout('components.layouts.super')] class extends Component {
                                         {{ $lead->phone ?? 'No phone' }}@if ($lead->email) · <span style="word-break:break-all">{{ $lead->email }}</span>@endif
                                     </div>
                                 </div>
+                            </td>
+                            <td data-label="Comment" class="lead-comment-cell">
+                                @if ($lead->comment)
+                                    <div>
+                                        <div class="clamp-2" title="{{ $lead->comment }}">{{ $lead->comment }}</div>
+                                        <div style="font-size:var(--fs-2xs);color:var(--faint);margin-top:2px;white-space:nowrap">{{ $lead->commenter?->name ?? 'Removed staff' }} · {{ Format::dateTime($lead->commented_at) }}</div>
+                                    </div>
+                                @else
+                                    <span style="font-size:var(--fs-xs);color:var(--faint)">—</span>
+                                @endif
                             </td>
                             <td data-label="Interested in" class="lead-interest">
                                 <div>
@@ -241,7 +252,7 @@ new #[Layout('components.layouts.super')] class extends Component {
                             </td>
                         </tr>
                     @empty
-                        <x-ui.table-empty :cols="6" target="q,setTab,setOwner,owner">No leads here.</x-ui.table-empty>
+                        <x-ui.table-empty :cols="7" target="q,setTab,setOwner,owner">No leads here.</x-ui.table-empty>
                     @endforelse
                 </tbody>
             </table>

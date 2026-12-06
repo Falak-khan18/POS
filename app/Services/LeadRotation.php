@@ -9,8 +9,9 @@ use Illuminate\Support\Facades\Cache;
 /**
  * Hands new leads out one at a time, in turn.
  *
- * The people in the rotation are the active staff whose role holds
- * `leads.receive`, in the order their accounts were created. All that is
+ * The people in the rotation are the active staff the super admin has
+ * switched on for leads on the Staff page (`receives_leads`) and whose role
+ * can work leads, in the order their accounts were created. All that is
  * remembered between leads is who got the last one; the next goes to the
  * person after them, and round again. Somebody added, deactivated or moved to
  * another role joins or leaves on the very next lead.
@@ -30,7 +31,8 @@ class LeadRotation
     {
         return $this->members ??= User::query()
             ->where('is_active', true)
-            ->whereHas('role.permissions', fn ($q) => $q->where('permission_key', 'leads.receive'))
+            ->where('receives_leads', true)
+            ->whereHas('role.permissions', fn ($q) => $q->where('permission_key', 'leads.manage'))
             ->orderBy('id')
             ->get();
     }
