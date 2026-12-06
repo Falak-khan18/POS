@@ -123,3 +123,14 @@ Schedule::command('leads:pull-meta')
     ->when(fn () => filled(config('services.meta.page_id')) && filled(config('services.meta.token')))
     ->withoutOverlapping(5)
     ->onFailure(fn () => logger()->warning('Pulling leads from Meta failed — see leads:pull-meta.'));
+
+/*
+| Won and Closed leads, back to Meta as CRM conversion events, so the ads learn
+| which leads enrol. Scheduled only once a dataset is set in .env; a refused
+| event stays pending and is tried again on the next run.
+*/
+Schedule::command('leads:report-meta')
+    ->everyFiveMinutes()
+    ->when(fn () => filled(config('services.meta.dataset_id')) && filled(config('services.meta.capi_token') ?: config('services.meta.token')))
+    ->withoutOverlapping(10)
+    ->onFailure(fn () => logger()->warning('Reporting lead outcomes to Meta failed — see leads:report-meta.'));

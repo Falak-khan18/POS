@@ -1,0 +1,178 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Lead;
+use App\Models\SuperAdmin;
+use App\Models\User;
+use App\Services\LeadRotation;
+use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Livewire\Volt\Volt;
+use Tests\TestCase;
+
+class LeadAssignmentTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $eman;
+
+    private User $ali;
+
+    private User $saiqa;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RolePermissionSeeder::class);
+
+        // The migrations create the institute's real officer accounts; take
+        // them out so the rotation is exactly the three people below.
+        User::query()->update(['is_active' => false]);
+
+        $this->eman = User::factory()->create(['name' => 'Eman', 'role_id' => 'officer']);
+        $this->ali = User::factory()->create(['name' => 'Ali Raza', 'role_id' => 'officer']);
+        $this->saiqa = User::factory()->create(['name' => 'Saiqa', 'role_id' => 'officer']);
+    }
+
+    private function lead(string $name, ?User $to, string $stage = 'unread'): Lead
+    {
+        return Lead::create(['name' => $name, 'stage' => $stage, 'stage_changed_at' => now(), 'assigned_to' => $to?->id]);
+    }
+
+    public function test_new_leads_go_to_each_person_in_turn_and_round_again(): void
+    {
+        config(['services.leads.webhook_token' => 'secret']);
+
+        foreach (['A', 'B', 'C', 'D'] as $name) {
+            $this->postJson('/webhooks/leads', ['name' => $name], ['Authorization' => 'Bearer secret'])->assertCreated();
+        }
+
+        $this->assertSame(
+            ['A' => $this->eman->id, 'B' => $this->ali->id, 'C' => $this->saiqa->id, 'D' => $this->eman->id],
+            Lead::orderBy('id')->pluck('assigned_to', 'name')->all(),
+        );
+    }
+
+    public function test_a_deactivated_person_is_skipped(): void
+    {
+        $this->ali->update(['is_active' => false]);
+        $rotation = app(LeadRotation::class);
+
+        $this->assertSame(
+            [$this->eman->id, $this->saiqa->id, $this->eman->id],
+            [$rotation->next()->id, $rotation->next()->id, $rotation->next()->id],
+        );
+    }
+
+    public function test_an_officer_sees_and_moves_only_their_own_leads(): void
+    {
+        $mine = $this->lead('Mine Lead', $this->eman);
+        $theirs = $this->lead('Other Lead', $this->ali);
+
+        Volt::actingAs($this->eman)->test('pages.leads')
+            ->assertSee('Mine Lead')
+            ->assertDontSee('Other Lead')
+            ->assertDontSee('Assigned to')
+            ->call('move', $mine->id, 'contacted');
+
+        $this->assertSame('contacted', $mine->fresh()->stage);
+
+        $this->expectException(ModelNotFoundException::class);
+        Volt::actingAs($this->eman)->test('pages.leads')->call('move', $theirs->id, 'contacted');
+    }
+
+    public function test_an_officer_cannot_hand_a_lead_on(): void
+    {
+        $lead = $this->lead('Mine Lead', $this->eman);
+
+        Volt::actingAs($this->eman)->test('pages.leads')
+            ->call('assign', $lead->id, (string) $this->ali->id)
+            ->assertForbidden();
+
+        $this->assertSame($this->eman->id, $lead->fresh()->assigned_to);
+    }
+
+    public function test_an_admin_sees_every_lead_and_who_contacted_it(): void
+    {
+        $admin = User::factory()->create(['name' => 'Boss', 'role_id' => 'admin']);
+        $lead = $this->lead('Ayesha', $this->eman);
+        $this->lead('Bilal', $this->ali);
+
+        Volt::actingAs($this->eman)->test('pages.leads')->call('move', $lead->id, 'contacted');
+
+        $this->assertSame($this->eman->id, $lead->fresh()->contacted_by);
+        $this->assertNotNull($lead->fresh()->contacted_at);
+
+        Volt::actingAs($admin)->test('pages.leads')
+            ->assertSee('Bilal')
+            ->call('setTab', 'contacted')
+            ->assertSee('Contacted by')
+            ->assertSeeInOrder(['Ayesha', 'Contacted by', 'Eman'])
+            ->assertDontSee('Bilal')
+            // Narrowed to one person's leads.
+            ->set('owner', (string) $this->ali->id)
+            ->assertDontSee('Ayesha');
+    }
+
+    public function test_an_admin_can_hand_a_lead_to_somebody_else(): void
+    {
+        $admin = User::factory()->create(['role_id' => 'admin']);
+        $lead = $this->lead('Ayesha', $this->eman);
+
+        Volt::actingAs($admin)->test('pages.leads')->call('assign', $lead->id, (string) $this->saiqa->id);
+        $this->assertSame($this->saiqa->id, $lead->fresh()->assigned_to);
+
+        Volt::actingAs($this->saiqa)->test('pages.leads')->assertSee('Ayesha');
+        Volt::actingAs($this->eman)->test('pages.leads')->assertDontSee('Ayesha');
+    }
+
+    public function test_a_lead_an_officer_adds_is_their_own(): void
+    {
+        Volt::actingAs($this->saiqa)->test('pages.leads')->set('fName', 'Walk In')->call('save');
+
+        $this->assertSame($this->saiqa->id, Lead::firstOrFail()->assigned_to);
+    }
+
+    public function test_distribute_shares_out_the_unread_leads_nobody_has(): void
+    {
+        foreach (['A', 'B', 'C', 'D'] as $name) {
+            $this->lead($name, null);
+        }
+        $worked = $this->lead('Worked', null, 'demo');
+        $kept = $this->lead('Kept', $this->saiqa);
+
+        $this->artisan('leads:distribute', ['--dry-run' => true])->assertSuccessful();
+        $this->assertSame(5, Lead::whereNull('assigned_to')->count());
+
+        $this->artisan('leads:distribute')->assertSuccessful();
+
+        $this->assertSame(
+            ['A' => $this->eman->id, 'B' => $this->ali->id, 'C' => $this->saiqa->id, 'D' => $this->eman->id],
+            Lead::whereIn('name', ['A', 'B', 'C', 'D'])->orderBy('id')->pluck('assigned_to', 'name')->all(),
+        );
+        $this->assertNull($worked->fresh()->assigned_to);
+        $this->assertSame($this->saiqa->id, $kept->fresh()->assigned_to);
+    }
+
+    public function test_the_super_admin_sees_every_lead_with_who_holds_and_contacted_it(): void
+    {
+        $lead = $this->lead('Ayesha', $this->eman, 'contacted');
+        $lead->update(['contacted_by' => $this->ali->id, 'contacted_at' => now()]);
+
+        $this->get('/superadmin/leads')->assertRedirect();
+
+        $owner = SuperAdmin::create(['name' => 'Owner', 'username' => 'owner', 'email' => 'o@x.pk', 'password' => 'secret-pass', 'is_active' => true]);
+        Auth::guard('superadmin')->login($owner);
+
+        $this->get('/superadmin/leads')->assertOk();
+
+        Volt::test('superadmin.leads')
+            ->call('setTab', 'contacted')
+            ->assertSeeInOrder(['Ayesha', 'Eman', 'Ali Raza']);
+    }
+}

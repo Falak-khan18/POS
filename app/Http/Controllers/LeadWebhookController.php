@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Lead;
+use App\Services\LeadRotation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -17,7 +18,7 @@ use Illuminate\Http\Request;
  */
 class LeadWebhookController extends Controller
 {
-    public function __invoke(Request $request): JsonResponse
+    public function __invoke(Request $request, LeadRotation $rotation): JsonResponse
     {
         $secret = (string) config('services.leads.webhook_token');
         abort_if($secret === '', 404);
@@ -53,7 +54,11 @@ class LeadWebhookController extends Controller
 
         $created = ! $lead->exists;
         if ($created) {
-            $lead->fill($attributes + ['stage' => 'unread', 'stage_changed_at' => now()])->save();
+            $lead->fill($attributes + [
+                'stage' => 'unread',
+                'stage_changed_at' => now(),
+                'assigned_to' => $rotation->next()?->id,
+            ])->save();
         }
 
         return response()->json(['id' => $lead->id, 'created' => $created], $created ? 201 : 200);

@@ -292,7 +292,11 @@ td.tnum, th.tnum { white-space: nowrap; }
    and under auto-layout it lost the width fight to columns whose content is a
    fixed-length code. A floor stops "Hafiz M Ayaan Asif" breaking mid-person
    while a 140px challan number sits in 193px of column. */
-.table td[data-label="Student"] { min-width:210px; }
+.table td[data-label="Student"], .table td[data-label="Lead"] { min-width:210px; }
+/* Leads: campaign names ("AI for Pharma Workshop Campaign") were wrapping to
+   four lines in a squeezed column; the stage picker needs room for its longest label. */
+.table td.lead-interest { min-width:170px; }
+.lead-stage { min-width:160px; }
 /* Two lines, then ellipsis. Widening Student pushed the longest course titles
    to three lines, and a row whose height depends on its course title makes a
    list impossible to scan by eye. Two lines carries every seeded title but the
@@ -317,7 +321,7 @@ td.tnum, th.tnum { white-space: nowrap; }
    it fits without scrolling far more often than not. */
 @media (max-width:1280px) {
   .table th, .table td { padding-left:12px; padding-right:12px; }
-  .table td[data-label="Student"] { min-width:180px; }
+  .table td[data-label="Student"], .table td[data-label="Lead"] { min-width:180px; }
 }
 .row-cancelled { opacity:.5; }
 .empty-state { padding:34px 22px; text-align:center; font-size:var(--fs-sm); color:var(--faint); }
@@ -466,9 +470,13 @@ td.tnum, th.tnum { white-space: nowrap; }
   /* The identity cell leads the card: no label, full width, larger. The desktop
      min-width that keeps names off two lines is dropped, since a card is not
      competing for column space. */
-  .table-cards td[data-label="Student"] { min-width:0; justify-content:flex-start; text-align:left;
-                                          padding-top:12px; padding-bottom:10px; }
-  .table-cards td[data-label="Student"]::before { content:none; }
+  .table-cards td[data-label="Student"],
+  .table-cards td[data-label="Lead"] { min-width:0; justify-content:flex-start; text-align:left;
+                                       padding-top:12px; padding-bottom:10px; }
+  .table-cards td[data-label="Student"]::before,
+  .table-cards td[data-label="Lead"]::before { content:none; }
+  .table-cards td.lead-interest { min-width:0; }
+  .table-cards .lead-stage { min-width:0; max-width:60%; }
   .table-cards .empty-state { text-align:center; }
 }
 
