@@ -67,14 +67,18 @@ class Lead extends Model
         return $this->belongsTo(User::class, 'contacted_by')->withTrashed();
     }
 
-    /** Staff see the leads assigned to them; leads.all sees everyone's. */
+    /**
+     * Staff see the leads assigned to them, and the earlier leads nobody has
+     * been given yet (from before the rotation); leads.all sees everyone's.
+     * Whoever first works one of those earlier leads takes it (see move()).
+     */
     public function scopeVisibleTo(Builder $q, User $user): Builder
     {
         if ($user->hasPermission('leads.all')) {
             return $q;
         }
 
-        return $q->where('assigned_to', $user->id);
+        return $q->where(fn ($w) => $w->where('assigned_to', $user->id)->orWhereNull('assigned_to'));
     }
 
     public function stageLabel(): string

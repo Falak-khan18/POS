@@ -158,7 +158,7 @@ new #[Layout('components.layouts.super')] class extends Component {
                 <div class="avatar" style="width:34px;height:34px;color:var(--muted)"><x-icon name="users" :size="16" /></div>
                 <div style="text-align:left">
                     <div style="font-weight:700;color:var(--ink)">Not assigned</div>
-                    <div style="font-size:var(--fs-2xs);color:var(--faint)">Waiting for leads:distribute</div>
+                    <div style="font-size:var(--fs-2xs);color:var(--faint)">Earlier leads, shared with all staff</div>
                 </div>
             </div>
             <div class="lead-rota-stats tnum">
