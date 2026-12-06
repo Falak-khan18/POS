@@ -39,6 +39,13 @@ return [
         'page_id' => env('META_PAGE_ID'),
         'token' => env('META_LEADS_TOKEN'),
         'graph_version' => env('META_GRAPH_VERSION', 'v24.0'),
+
+        // Sending Won / Closed back to Meta (leads:report-meta). The dataset is
+        // the Pixel / dataset id in Events Manager; with it unset nothing is
+        // sent. The token falls back to META_LEADS_TOKEN when not given.
+        'dataset_id' => env('META_DATASET_ID'),
+        'capi_token' => env('META_CAPI_TOKEN'),
+        'crm_name' => env('META_CRM_NAME', 'BBT POS'),
     ],
 
     'slack' => [

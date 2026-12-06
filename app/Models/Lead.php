@@ -44,7 +44,11 @@ class Lead extends Model
         'assigned_to', 'contacted_by', 'contacted_at',
     ];
 
-    protected $casts = ['stage_changed_at' => 'datetime', 'contacted_at' => 'datetime'];
+    protected $casts = [
+        'stage_changed_at' => 'datetime',
+        'contacted_at' => 'datetime',
+        'meta_reported_at' => 'datetime',
+    ];
 
     public function creator(): BelongsTo
     {

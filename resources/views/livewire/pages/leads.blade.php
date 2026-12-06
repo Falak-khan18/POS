@@ -267,6 +267,18 @@ new class extends Component {
                                         <option value="{{ $key }}" @selected($lead->stage === $key)>{{ $label }}</option>
                                     @endforeach
                                 </select>
+                                {{-- Whether Meta has been told how this lead turned out. --}}
+                                @if ($seeAll && isset(\App\Console\Commands\ReportLeadsToMeta::EVENTS[$lead->stage]) && \App\Console\Commands\ReportLeadsToMeta::metaLeadId($lead))
+                                    <div style="font-size:var(--fs-2xs);margin-top:4px;white-space:nowrap">
+                                        @if ($lead->meta_reported_stage === $lead->stage)
+                                            <span style="color:var(--muted)" title="{{ Format::dateTime($lead->meta_reported_at) }}">Sent to Meta</span>
+                                        @elseif ($lead->meta_report_error)
+                                            <span style="color:var(--over);font-weight:600" title="{{ $lead->meta_report_error }}">Meta refused, retrying</span>
+                                        @else
+                                            <span style="color:var(--muted)">Sending to Meta…</span>
+                                        @endif
+                                    </div>
+                                @endif
                             </td>
                         </tr>
                     @endforeach
