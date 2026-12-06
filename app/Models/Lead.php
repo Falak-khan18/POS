@@ -42,12 +42,14 @@ class Lead extends Model
         'name', 'phone', 'email', 'source', 'external_id', 'course_interest',
         'notes', 'stage', 'stage_changed_at', 'created_by',
         'assigned_to', 'contacted_by', 'contacted_at',
+        'comment', 'commented_by', 'commented_at',
     ];
 
     protected $casts = [
         'stage_changed_at' => 'datetime',
         'contacted_at' => 'datetime',
         'meta_reported_at' => 'datetime',
+        'commented_at' => 'datetime',
     ];
 
     public function creator(): BelongsTo
@@ -65,6 +67,12 @@ class Lead extends Model
     public function contacter(): BelongsTo
     {
         return $this->belongsTo(User::class, 'contacted_by')->withTrashed();
+    }
+
+    /** Who wrote the comment. */
+    public function commenter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'commented_by')->withTrashed();
     }
 
     /**

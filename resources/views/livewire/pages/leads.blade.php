@@ -83,7 +83,7 @@ new class extends Component {
 
         // Whoever adds a lead keeps it. The exception is someone who oversees
         // leads without taking a turn at them: theirs goes into the rotation.
-        $assignee = $user->can('leads.all') && ! $user->can('leads.receive')
+        $assignee = $user->can('leads.all') && ! $user->receives_leads
             ? app(LeadRotation::class)->next()?->id
             : $user->id;
 
@@ -132,6 +132,25 @@ new class extends Component {
         $this->dispatch('bbt-toast', tone: 'ok', title: $lead->name, msg: 'Moved to '.Lead::STAGES[$stage].'.');
     }
 
+    /** Write, change or clear the lead's comment. */
+    public function saveComment(int $id, string $text): void
+    {
+        abort_unless(auth()->user()->can('leads.manage'), 403);
+
+        $lead = Lead::visibleTo(auth()->user())->findOrFail($id);
+        $text = mb_substr(trim($text), 0, 1000);
+
+        if ($text === (string) $lead->comment) {
+            return;
+        }
+
+        $lead->update($text === ''
+            ? ['comment' => null, 'commented_by' => null, 'commented_at' => null]
+            : ['comment' => $text, 'commented_by' => auth()->id(), 'commented_at' => now()]);
+
+        $this->dispatch('bbt-toast', tone: 'ok', title: $lead->name, msg: $text === '' ? 'Comment removed.' : 'Comment saved.');
+    }
+
     /** Hand a lead to somebody else, or to nobody. */
     public function assign(int $id, string $userId): void
     {
@@ -167,7 +186,7 @@ new class extends Component {
         $tabCounts = collect(Lead::TABS)->map(fn ($t) => (int) $counts->only($t[1])->sum());
 
         $leads = $mine()->whereIn('stage', Lead::TABS[$this->tab][1])
-            ->with(['assignee:id,name', 'contacter:id,name'])
+            ->with(['assignee:id,name', 'contacter:id,name', 'commenter:id,name'])
             ->when($term !== '', fn ($q) => $q->where(fn ($w) => $w
                 ->where('name', 'like', '%'.$term.'%')
                 ->orWhere('phone', 'like', '%'.$term.'%')
@@ -236,6 +255,7 @@ new class extends Component {
                 <thead>
                     <tr>
                         <th>Lead</th>
+                        <th>Comment</th>
                         <th>Contact</th>
                         <th>Interested in</th>
                         <th>Source</th>
@@ -256,6 +276,19 @@ new class extends Component {
                                     @endif
                                     @if ($lead->notes)
                                         <div class="clamp-2" style="font-size:var(--fs-2xs);color:var(--muted);margin-top:2px" title="{{ $lead->notes }}">{{ \Illuminate\Support\Str::limit($lead->notes, 70) }}</div>
+                                    @endif
+                                </div>
+                            </td>
+                            <td data-label="Comment" class="lead-comment-cell">
+                                <div style="width:100%">
+                                    <textarea class="input lead-comment" rows="2" maxlength="1000"
+                                              placeholder="Add a comment…"
+                                              wire:key="comment-{{ $lead->id }}-{{ optional($lead->commented_at)->timestamp }}"
+                                              wire:change="saveComment({{ $lead->id }}, $event.target.value)">{{ $lead->comment }}</textarea>
+                                    @if ($lead->comment && $lead->commenter)
+                                        <div style="font-size:var(--fs-2xs);color:var(--faint);margin-top:3px;white-space:nowrap">
+                                            {{ $lead->commenter->name }} · {{ Format::dateTime($lead->commented_at) }}
+                                        </div>
                                     @endif
                                 </div>
                             </td>

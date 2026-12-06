@@ -309,6 +309,16 @@ td.tnum, th.tnum { white-space: nowrap; }
 .lead-rota-stats b { display:block; font-size:var(--fs-lg); font-weight:800; color:var(--ink); line-height:1.1; }
 .lead-rota-stats span { font-size:var(--fs-2xs); color:var(--muted); }
 .lead-person { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+.lead-switch { display:inline-flex; align-items:center; gap:8px; cursor:pointer; white-space:nowrap; }
+.lead-switch input { position:absolute; opacity:0; width:0; height:0; }
+.lead-switch-track { position:relative; width:34px; height:20px; border-radius:999px; background:var(--surface3); border:1px solid var(--border2); transition:background .15s; flex:none; }
+.lead-switch-knob { position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#fff; box-shadow:var(--sh1); transition:left .15s; }
+.lead-switch input:checked + .lead-switch-track { background:var(--paid); border-color:var(--paid); }
+.lead-switch input:checked + .lead-switch-track .lead-switch-knob { left:16px; }
+.lead-switch input:disabled + .lead-switch-track { opacity:.45; cursor:not-allowed; }
+.lead-switch input:focus-visible + .lead-switch-track { outline:2px solid var(--iris); outline-offset:2px; }
+.table td.lead-comment-cell { min-width:200px; }
+.lead-comment { min-height:0; resize:vertical; font-size:var(--fs-xs); padding:7px 10px; line-height:1.4; }
 /* Two lines, then ellipsis. Widening Student pushed the longest course titles
    to three lines, and a row whose height depends on its course title makes a
    list impossible to scan by eye. Two lines carries every seeded title but the
@@ -487,7 +497,7 @@ td.tnum, th.tnum { white-space: nowrap; }
                                        padding-top:12px; padding-bottom:10px; }
   .table-cards td[data-label="Student"]::before,
   .table-cards td[data-label="Lead"]::before { content:none; }
-  .table-cards td.lead-interest { min-width:0; }
+  .table-cards td.lead-interest, .table-cards td.lead-comment-cell { min-width:0; }
   .table-cards .lead-stage { min-width:0; max-width:60%; }
   .table-cards .empty-state { text-align:center; }
 }

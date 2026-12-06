@@ -48,7 +48,7 @@ new #[Layout('components.layouts.super')] class extends Component {
     public function with(): array
     {
         $users = User::withTrashed()
-            ->with('role')
+            ->with('role.permissions')
             ->when(! $this->showRemoved, fn ($q) => $q->whereNull('deleted_at'))
             ->when($this->q !== '', function ($q) {
                 $term = '%'.Str::lower(trim($this->q)).'%';
@@ -272,6 +272,37 @@ new #[Layout('components.layouts.super')] class extends Component {
         ]);
     }
 
+    /**
+     * Put somebody into the rotation for new leads, or take them out. Only
+     * people whose role can work leads can take a turn; they join or leave on
+     * the very next lead.
+     */
+    public function toggleLeads(int $id): void
+    {
+        $u = User::findOrFail($id);
+
+        if (! $u->receives_leads && ! $u->hasPermission('leads.manage')) {
+            $this->dispatch('bbt-toast', tone: 'warn', title: 'Cannot add '.$u->name,
+                msg: 'Their role cannot open Leads. Give the role "Manage leads" first.');
+
+            return;
+        }
+
+        $on = ! $u->receives_leads;
+        $u->forceFill(['receives_leads' => $on])->save();
+
+        Audit::record($on ? 'Added to the lead rotation' : 'Taken out of the lead rotation', $this->actor(), [
+            'subject' => $u,
+            'subject_label' => $u->username.' · '.$u->name,
+            'field' => 'receives_leads',
+            'old_value' => $on ? 'no' : 'yes',
+            'new_value' => $on ? 'yes' : 'no',
+        ]);
+
+        $this->dispatch('bbt-toast', tone: 'ok', title: $u->name,
+            msg: $on ? 'Now gets new leads in turn.' : 'No longer gets new leads.');
+    }
+
     public function dismissIssued(): void
     {
         $this->reset('issuedPassword', 'issuedFor');
@@ -315,7 +346,7 @@ new #[Layout('components.layouts.super')] class extends Component {
             <table class="table">
                 <thead>
                     <tr>
-                        <th>Account</th><th>Role</th><th>Last sign-in</th><th>Status</th>
+                        <th>Account</th><th>Role</th><th>Last sign-in</th><th>Status</th><th>Gets leads</th>
                         <th class="right actions-col">Actions</th>
                     </tr>
                 </thead>
@@ -342,6 +373,21 @@ new #[Layout('components.layouts.super')] class extends Component {
                                     <x-ui.pill tone="paid" :dot="true">Active</x-ui.pill>
                                 @else
                                     <x-ui.pill tone="unpaid" :dot="true">Inactive</x-ui.pill>
+                                @endif
+                            </td>
+                            <td>
+                                @if ($u->trashed())
+                                    <span style="color:var(--faint)">—</span>
+                                @else
+                                    @php $canWork = $u->hasPermission('leads.manage'); @endphp
+                                    <label class="lead-switch" title="{{ $canWork ? 'Hand this person new leads in turn' : 'Their role cannot open Leads' }}">
+                                        <input type="checkbox" @checked($u->receives_leads) @disabled(! $canWork && ! $u->receives_leads)
+                                               wire:click.prevent="toggleLeads({{ $u->id }})">
+                                        <span class="lead-switch-track"><span class="lead-switch-knob"></span></span>
+                                        <span style="font-size:var(--fs-xs);color:{{ $u->receives_leads && $u->is_active ? 'var(--paid)' : 'var(--muted)' }};font-weight:600">
+                                            {{ $u->receives_leads ? ($u->is_active ? 'Yes' : 'Yes, but inactive') : 'No' }}
+                                        </span>
+                                    </label>
                                 @endif
                             </td>
                             <td class="right actions-col">
