@@ -5,6 +5,7 @@ use App\Models\User;
 use App\Services\LeadRotation;
 use App\Support\Format;
 use Livewire\Volt\Component;
+use Livewire\WithPagination;
 
 /**
  * Leads: enquiries and where each one stands.
@@ -12,16 +13,19 @@ use Livewire\Volt\Component;
  * One tab per step of the follow-up. A lead lands on Initial (Unread) and is
  * moved along by hand; the last two tabs each hold two outcomes.
  *
- * Staff see the leads assigned to them. `leads.all` sees everyone's, along with
+ * Staff see the leads assigned to them, plus the earlier leads nobody has been
+ * given yet; the first to move one of those takes it. `leads.all` sees everyone's, along with
  * who each lead is assigned to and which login moved it to Contacted, and can
  * hand a lead to somebody else.
  */
 new class extends Component {
+    use WithPagination;
+
     public string $tab = 'unread';
 
     public string $q = '';
 
-    /** leads.all only: '' everyone, 'none' unassigned, or a user id. */
+    /** '' everything visible, 'none' unassigned, 'mine' (staff), or a user id (leads.all). */
     public string $owner = '';
 
     // ---- Add form -----------------------------------------------------------
@@ -43,7 +47,18 @@ new class extends Component {
     {
         if (isset(Lead::TABS[$tab])) {
             $this->tab = $tab;
+            $this->resetPage();
         }
+    }
+
+    public function updatedQ(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedOwner(): void
+    {
+        $this->resetPage();
     }
 
     public function newLead(): void
@@ -102,9 +117,17 @@ new class extends Component {
 
         // Who contacted a lead is the login that moved it to Contacted, which
         // is not always the person it is assigned to.
-        $lead->update(['stage' => $stage, 'stage_changed_at' => now()] + ($stage === 'contacted'
-            ? ['contacted_by' => auth()->id(), 'contacted_at' => now()]
-            : []));
+        $changes = ['stage' => $stage, 'stage_changed_at' => now()];
+        if ($stage === 'contacted') {
+            $changes += ['contacted_by' => auth()->id(), 'contacted_at' => now()];
+        }
+        // An earlier lead nobody had been given belongs to whoever works it
+        // first, so it leaves everyone else's list.
+        if ($lead->assigned_to === null && ! auth()->user()->can('leads.all')) {
+            $changes['assigned_to'] = auth()->id();
+        }
+
+        $lead->update($changes);
 
         $this->dispatch('bbt-toast', tone: 'ok', title: $lead->name, msg: 'Moved to '.Lead::STAGES[$stage].'.');
     }
@@ -136,7 +159,8 @@ new class extends Component {
             : collect();
 
         $mine = fn () => Lead::visibleTo($user)
-            ->when($seeAll && $this->owner === 'none', fn ($q) => $q->whereNull('assigned_to'))
+            ->when($this->owner === 'none', fn ($q) => $q->whereNull('assigned_to'))
+            ->when(! $seeAll && $this->owner === 'mine', fn ($q) => $q->where('assigned_to', $user->id))
             ->when($seeAll && ctype_digit($this->owner), fn ($q) => $q->where('assigned_to', (int) $this->owner));
 
         $counts = $mine()->selectRaw('stage, count(*) as n')->groupBy('stage')->pluck('n', 'stage');
@@ -150,7 +174,7 @@ new class extends Component {
                 ->orWhere('email', 'like', '%'.$term.'%')
                 ->orWhere('course_interest', 'like', '%'.$term.'%')))
             ->latest()
-            ->get();
+            ->paginate(50);
 
         return [
             'leads' => $leads, 'tabCounts' => $tabCounts, 'total' => (int) $counts->sum(),
@@ -165,7 +189,7 @@ new class extends Component {
     <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px">
         <div>
             <h1 style="font-size:var(--fs-xl);font-weight:800;color:var(--ink);margin:0;letter-spacing:-.01em">Leads</h1>
-            <div class="tnum" style="font-size:var(--fs-sm);color:var(--muted);margin-top:3px">{{ $total }} {{ $seeAll ? 'total' : 'assigned to you' }}</div>
+            <div class="tnum" style="font-size:var(--fs-sm);color:var(--muted);margin-top:3px">{{ number_format($total) }} {{ $seeAll ? 'total' : 'yours and earlier shared leads' }}</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <div class="search" style="width:300px;max-width:100%">
@@ -180,6 +204,12 @@ new class extends Component {
                     @endforeach
                     <option value="none">Not assigned</option>
                 </select>
+            @else
+                <select class="select" wire:model.live="owner" style="width:auto;min-width:170px" title="Which leads to show">
+                    <option value="">My leads and earlier leads</option>
+                    <option value="mine">Only mine</option>
+                    <option value="none">Only earlier leads</option>
+                </select>
             @endif
             <x-ui.busy target="q,owner" label="Searching…" />
             <button class="btn btn-accent" wire:click="newLead"><x-icon name="plus" :size="16" />Add lead</button>
@@ -191,15 +221,15 @@ new class extends Component {
             <button wire:click="setTab('{{ $key }}')"
                     class="btn btn-sm {{ $tab === $key ? 'btn-primary' : 'btn-ghost' }}">
                 {{ $label }}
-                <span class="tnum" style="opacity:.65;margin-left:4px">{{ $tabCounts[$key] }}</span>
+                <span class="tnum" style="opacity:.65;margin-left:4px">{{ number_format($tabCounts[$key]) }}</span>
             </button>
         @endforeach
     </div>
 
-    <div class="panel scroll-x" wire:loading.class="is-busy" wire:target="q,setTab,owner">
+    <div class="panel scroll-x" wire:loading.class="is-busy" wire:target="q,setTab,owner,gotoPage,nextPage,previousPage">
         @if ($leads->isEmpty())
             <div class="empty-state" style="padding:40px">
-                {{ $q !== '' ? 'No leads match that search.' : 'No leads in '.Lead::TABS[$tab][0].($seeAll ? '' : ' assigned to you').'.' }}
+                {{ $q !== '' ? 'No leads match that search.' : 'No leads in '.Lead::TABS[$tab][0].'.' }}
             </div>
         @else
             <table class="table table-cards">
@@ -221,6 +251,9 @@ new class extends Component {
                             <td data-label="Lead">
                                 <div>
                                     <div style="font-weight:700;color:var(--ink)">{{ $lead->name }}</div>
+                                    @if (! $seeAll && $lead->assigned_to === null)
+                                        <x-ui.pill tone="cancelled" style="margin-top:3px" title="From before the rotation. Moving it makes it yours.">Earlier lead</x-ui.pill>
+                                    @endif
                                     @if ($lead->notes)
                                         <div class="clamp-2" style="font-size:var(--fs-2xs);color:var(--muted);margin-top:2px" title="{{ $lead->notes }}">{{ \Illuminate\Support\Str::limit($lead->notes, 70) }}</div>
                                     @endif
@@ -284,6 +317,11 @@ new class extends Component {
                     @endforeach
                 </tbody>
             </table>
+            @if ($leads->hasPages())
+                <div style="padding:14px 18px;border-top:1px solid var(--border)">
+                    {{ $leads->links() }}
+                </div>
+            @endif
         @endif
     </div>
 

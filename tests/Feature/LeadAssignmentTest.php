@@ -189,4 +189,24 @@ class LeadAssignmentTest extends TestCase
             ->call('setOwner', (string) $this->ali->id)
             ->assertSee('Ayesha');
     }
+
+    public function test_officers_share_the_earlier_leads_and_the_first_to_work_one_takes_it(): void
+    {
+        $admin = User::factory()->create(['name' => 'Boss', 'role_id' => 'admin']);
+        $earlier = $this->lead('Old Lead', null);
+
+        Volt::actingAs($this->eman)->test('pages.leads')->assertSee('Old Lead')->assertSee('Earlier lead');
+        Volt::actingAs($this->ali)->test('pages.leads')->assertSee('Old Lead')
+            ->set('owner', 'mine')->assertDontSee('Old Lead');
+
+        Volt::actingAs($this->ali)->test('pages.leads')->call('move', $earlier->id, 'contacted');
+
+        $earlier->refresh();
+        $this->assertSame($this->ali->id, $earlier->assigned_to);
+        $this->assertSame($this->ali->id, $earlier->contacted_by);
+
+        Volt::actingAs($this->eman)->test('pages.leads')->call('setTab', 'contacted')->assertDontSee('Old Lead');
+        Volt::actingAs($admin)->test('pages.leads')->call('setTab', 'contacted')
+            ->assertSeeInOrder(['Old Lead', 'Ali Raza']);
+    }
 }
