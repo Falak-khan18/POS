@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Lead;
+use App\Models\Role;
 use App\Models\SuperAdmin;
 use App\Models\User;
 use App\Services\LeadRotation;
@@ -233,7 +234,7 @@ class LeadAssignmentTest extends TestCase
 
     public function test_someone_whose_role_cannot_work_leads_cannot_be_switched_on(): void
     {
-        $role = \App\Models\Role::create(['id' => 'accounts', 'name' => 'Accounts', 'tone' => 'navy']);
+        $role = Role::create(['id' => 'accounts', 'name' => 'Accounts', 'tone' => 'navy']);
         $clerk = User::factory()->create(['name' => 'Clerk', 'role_id' => $role->id]);
 
         $owner = SuperAdmin::create(['name' => 'Owner', 'username' => 'owner', 'email' => 'o@x.pk', 'password' => 'secret-pass', 'is_active' => true]);
