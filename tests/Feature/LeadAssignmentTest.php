@@ -175,4 +175,18 @@ class LeadAssignmentTest extends TestCase
             ->call('setTab', 'contacted')
             ->assertSeeInOrder(['Ayesha', 'Eman', 'Ali Raza']);
     }
+
+    public function test_the_super_admin_can_filter_by_a_rotation_card(): void
+    {
+        $this->lead('Ayesha', $this->eman, 'unread');
+        $this->lead('Bilal', $this->ali, 'unread');
+
+        Volt::test('superadmin.leads')
+            ->assertSee('Next lead')
+            ->call('setOwner', (string) $this->ali->id)
+            ->assertSee('Bilal')
+            ->assertDontSee('Ayesha')
+            ->call('setOwner', (string) $this->ali->id)
+            ->assertSee('Ayesha');
+    }
 }

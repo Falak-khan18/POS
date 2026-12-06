@@ -35,18 +35,22 @@ class LeadRotation
             ->get();
     }
 
+    /** Whose turn it is, without moving the turn on. */
+    public function peek(): ?User
+    {
+        $members = $this->members();
+        $last = (int) Cache::get(self::LAST_KEY, 0);
+
+        return $members->firstWhere('id', '>', $last) ?? $members->first();
+    }
+
     /** Whose turn it is, and move the turn on. Null when nobody takes leads. */
     public function next(): ?User
     {
-        $members = $this->members();
-        if ($members->isEmpty()) {
-            return null;
+        $user = $this->peek();
+        if ($user) {
+            Cache::forever(self::LAST_KEY, $user->id);
         }
-
-        $last = (int) Cache::get(self::LAST_KEY, 0);
-        $user = $members->firstWhere('id', '>', $last) ?? $members->first();
-
-        Cache::forever(self::LAST_KEY, $user->id);
 
         return $user;
     }

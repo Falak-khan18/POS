@@ -2,15 +2,19 @@
 
 use App\Models\Lead;
 use App\Models\User;
+use App\Services\LeadRotation;
 use App\Support\Format;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
+use Livewire\WithPagination;
 
 /**
  * Every lead, whoever it is assigned to, with who it went to and which login
  * moved it to Contacted. Read-only: leads are worked from the staff portal.
  */
 new #[Layout('components.layouts.super')] class extends Component {
+    use WithPagination;
+
     public string $tab = 'unread';
 
     public string $q = '';
@@ -18,14 +22,45 @@ new #[Layout('components.layouts.super')] class extends Component {
     /** '' everyone, 'none' unassigned, or a user id. */
     public string $owner = '';
 
+    /** Each stage's pill colour. */
+    public const STAGE_TONES = [
+        'unread' => 'iris',
+        'contacted' => 'orange',
+        'outline_shared' => 'unpaid',
+        'demo' => 'unpaid',
+        'interested' => 'paid',
+        'not_interested' => 'overdue',
+        'not_eligible' => 'cancelled',
+        'won' => 'paid',
+        'closed' => 'cancelled',
+    ];
+
     public function setTab(string $tab): void
     {
         if (isset(Lead::TABS[$tab])) {
             $this->tab = $tab;
+            $this->resetPage();
         }
     }
 
-    public function with(): array
+    /** Clicking the card already selected shows everyone again. */
+    public function setOwner(string $owner): void
+    {
+        $this->owner = $this->owner === $owner ? '' : $owner;
+        $this->resetPage();
+    }
+
+    public function updatedQ(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedOwner(): void
+    {
+        $this->resetPage();
+    }
+
+    public function with(LeadRotation $rotation): array
     {
         $term = trim($this->q);
 
@@ -43,12 +78,30 @@ new #[Layout('components.layouts.super')] class extends Component {
                 ->orWhere('email', 'like', '%'.$term.'%')
                 ->orWhere('course_interest', 'like', '%'.$term.'%')))
             ->latest()
-            ->get();
+            ->paginate(50);
+
+        // Per person: leads held and won, and leads they moved to Contacted.
+        $held = Lead::query()
+            ->selectRaw("assigned_to, count(*) as n, sum(case when stage = 'won' then 1 else 0 end) as won")
+            ->groupBy('assigned_to')->get()->keyBy(fn ($r) => (int) $r->assigned_to);
+        $contacted = Lead::query()->whereNotNull('contacted_by')
+            ->selectRaw('contacted_by, count(*) as n')->groupBy('contacted_by')->pluck('n', 'contacted_by');
+
+        $members = $rotation->members();
 
         return [
             'leads' => $leads,
+            'tones' => self::STAGE_TONES,
             'tabCounts' => collect(Lead::TABS)->map(fn ($t) => (int) $counts->only($t[1])->sum()),
             'total' => (int) $counts->sum(),
+            'rota' => $members->map(fn (User $u) => [
+                'user' => $u,
+                'held' => (int) ($held[$u->id]->n ?? 0),
+                'won' => (int) ($held[$u->id]->won ?? 0),
+                'contacted' => (int) ($contacted[$u->id] ?? 0),
+            ]),
+            'unassigned' => (int) ($held[0]->n ?? 0),
+            'nextId' => $rotation->peek()?->id,
             // Anyone who holds a lead, so a deactivated officer's can be found.
             'staff' => User::withTrashed()->whereIn('id', Lead::query()->select('assigned_to')->whereNotNull('assigned_to'))
                 ->orderBy('name')->get(['id', 'name']),
@@ -58,7 +111,10 @@ new #[Layout('components.layouts.super')] class extends Component {
 
 <div class="container-app anim-fade">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px">
-        <div class="tnum" style="font-size:var(--fs-sm);color:var(--muted)">{{ $total }} leads</div>
+        <div>
+            <div style="font-size:var(--fs-lg);font-weight:800;color:var(--ink)">Leads</div>
+            <div class="tnum" style="font-size:var(--fs-xs);color:var(--muted)">{{ number_format($total) }} in total · read-only, worked from the staff portal</div>
+        </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <div class="search" style="width:300px;max-width:100%">
                 <x-icon name="search" :size="15" />
@@ -74,60 +130,127 @@ new #[Layout('components.layouts.super')] class extends Component {
         </div>
     </div>
 
+    {{-- The rotation: who takes new leads, in turn order, and how each is doing. --}}
+    <div class="lead-rota">
+        @foreach ($rota as $row)
+            @php $active = $owner === (string) $row['user']->id; @endphp
+            <button type="button" wire:click="setOwner('{{ $row['user']->id }}')" class="lead-rota-card {{ $active ? 'is-active' : '' }}">
+                <div style="display:flex;align-items:center;gap:10px">
+                    <x-ui.avatar :name="$row['user']->name" :size="34" />
+                    <div style="min-width:0;text-align:left">
+                        <div style="font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ $row['user']->name }}</div>
+                        @if ($nextId === $row['user']->id)
+                            <x-ui.pill tone="paid" :dot="true" style="margin-top:3px">Next lead</x-ui.pill>
+                        @else
+                            <div style="font-size:var(--fs-2xs);color:var(--faint)">In rotation</div>
+                        @endif
+                    </div>
+                </div>
+                <div class="lead-rota-stats tnum">
+                    <div><b>{{ number_format($row['held']) }}</b><span>Leads</span></div>
+                    <div><b>{{ number_format($row['contacted']) }}</b><span>Contacted</span></div>
+                    <div><b>{{ number_format($row['won']) }}</b><span>Won</span></div>
+                </div>
+            </button>
+        @endforeach
+        <button type="button" wire:click="setOwner('none')" class="lead-rota-card {{ $owner === 'none' ? 'is-active' : '' }}">
+            <div style="display:flex;align-items:center;gap:10px">
+                <div class="avatar" style="width:34px;height:34px;color:var(--muted)"><x-icon name="users" :size="16" /></div>
+                <div style="text-align:left">
+                    <div style="font-weight:700;color:var(--ink)">Not assigned</div>
+                    <div style="font-size:var(--fs-2xs);color:var(--faint)">Waiting for leads:distribute</div>
+                </div>
+            </div>
+            <div class="lead-rota-stats tnum">
+                <div><b>{{ number_format($unassigned) }}</b><span>Leads</span></div>
+            </div>
+        </button>
+    </div>
+
     <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
         @foreach (Lead::TABS as $key => [$label])
             <button wire:click="setTab('{{ $key }}')"
                     class="btn btn-sm {{ $tab === $key ? 'btn-primary' : 'btn-ghost' }}">
                 {{ $label }}
-                <span class="tnum" style="opacity:.65;margin-left:4px">{{ $tabCounts[$key] }}</span>
+                <span class="tnum" style="opacity:.65;margin-left:4px">{{ number_format($tabCounts[$key]) }}</span>
             </button>
         @endforeach
     </div>
 
-    <div class="panel scroll-x" wire:loading.class="is-busy" wire:target="q,setTab,owner">
-        <table class="table table-cards">
-            <thead>
-                <tr>
-                    <th>Lead</th>
-                    <th>Contact</th>
-                    <th>Interested in</th>
-                    <th>Source</th>
-                    <th>Received</th>
-                    <th>Assigned to</th>
-                    <th>Contacted by</th>
-                    <th>Stage</th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse ($leads as $lead)
-                    <tr wire:key="lead-{{ $lead->id }}">
-                        <td data-label="Lead"><div style="font-weight:700;color:var(--ink)">{{ $lead->name }}</div></td>
-                        <td data-label="Contact" class="tnum">
-                            <div>
-                                <div style="white-space:nowrap">{{ $lead->phone ?? '—' }}</div>
-                                @if ($lead->email)<div style="font-size:var(--fs-2xs);color:var(--muted);word-break:break-all">{{ $lead->email }}</div>@endif
-                            </div>
-                        </td>
-                        <td data-label="Interested in" class="lead-interest">{{ $lead->course_interest ?? '—' }}</td>
-                        <td data-label="Source"><x-ui.pill :tone="match ($lead->source) { 'instagram' => 'orange', 'manual' => 'cancelled', default => 'iris' }">{{ ucfirst($lead->source) }}</x-ui.pill></td>
-                        <td data-label="Received" class="tnum" style="white-space:nowrap">{{ Format::date($lead->created_at) }}</td>
-                        <td data-label="Assigned to" style="white-space:nowrap">{{ $lead->assignee?->name ?? '—' }}</td>
-                        <td data-label="Contacted by">
-                            @if ($lead->contacter)
-                                <div>
-                                    <div style="font-weight:600;color:var(--ink);white-space:nowrap">{{ $lead->contacter->name }}</div>
-                                    <div class="tnum" style="font-size:var(--fs-2xs);color:var(--muted);white-space:nowrap">{{ Format::dateTime($lead->contacted_at) }}</div>
-                                </div>
-                            @else
-                                —
-                            @endif
-                        </td>
-                        <td data-label="Stage" style="white-space:nowrap">{{ $lead->stageLabel() }}</td>
+    <div class="panel" wire:loading.class="is-busy" wire:target="q,setTab,setOwner,owner,gotoPage,nextPage,previousPage">
+        <div class="scroll-x">
+            <table class="table table-cards">
+                <thead>
+                    <tr>
+                        <th>Lead</th>
+                        <th>Interested in</th>
+                        <th>Received</th>
+                        <th>Assigned to</th>
+                        <th>Contacted by</th>
+                        <th>Stage</th>
                     </tr>
-                @empty
-                    <x-ui.table-empty :cols="8" target="q,setTab,owner">No leads here.</x-ui.table-empty>
-                @endforelse
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @forelse ($leads as $lead)
+                        <tr wire:key="lead-{{ $lead->id }}">
+                            <td data-label="Lead">
+                                <div style="min-width:0">
+                                    <div style="font-weight:700;color:var(--ink)">{{ $lead->name }}</div>
+                                    <div class="tnum" style="font-size:var(--fs-2xs);color:var(--muted);margin-top:2px">
+                                        {{ $lead->phone ?? 'No phone' }}@if ($lead->email) · <span style="word-break:break-all">{{ $lead->email }}</span>@endif
+                                    </div>
+                                </div>
+                            </td>
+                            <td data-label="Interested in" class="lead-interest">
+                                <div>
+                                    <div class="clamp-2" title="{{ $lead->course_interest }}">{{ $lead->course_interest ?? '—' }}</div>
+                                    <x-ui.pill :tone="match ($lead->source) { 'instagram' => 'orange', 'manual' => 'cancelled', default => 'iris' }" style="margin-top:4px">{{ ucfirst($lead->source) }}</x-ui.pill>
+                                </div>
+                            </td>
+                            <td data-label="Received" class="tnum" style="white-space:nowrap" title="{{ Format::dateTime($lead->created_at) }}">
+                                <div>
+                                    <div>{{ Format::date($lead->created_at) }}</div>
+                                    <div style="font-size:var(--fs-2xs);color:var(--faint)">{{ $lead->created_at->diffForHumans() }}</div>
+                                </div>
+                            </td>
+                            <td data-label="Assigned to">
+                                @if ($lead->assignee)
+                                    <div class="lead-person">
+                                        <x-ui.avatar :name="$lead->assignee->name" :size="26" />
+                                        <span>{{ $lead->assignee->name }}</span>
+                                    </div>
+                                @else
+                                    <x-ui.pill tone="cancelled">Unassigned</x-ui.pill>
+                                @endif
+                            </td>
+                            <td data-label="Contacted by">
+                                @if ($lead->contacter)
+                                    <div class="lead-person">
+                                        <x-ui.avatar :name="$lead->contacter->name" :size="26" variant="orange" />
+                                        <div>
+                                            <div style="font-weight:600">{{ $lead->contacter->name }}</div>
+                                            <div class="tnum" style="font-size:var(--fs-2xs);color:var(--muted)">{{ Format::dateTime($lead->contacted_at) }}</div>
+                                        </div>
+                                    </div>
+                                @else
+                                    <span style="font-size:var(--fs-xs);color:var(--faint)">Not yet</span>
+                                @endif
+                            </td>
+                            <td data-label="Stage">
+                                <x-ui.pill :tone="$tones[$lead->stage] ?? 'iris'" :dot="true">{{ $lead->stageLabel() }}</x-ui.pill>
+                            </td>
+                        </tr>
+                    @empty
+                        <x-ui.table-empty :cols="6" target="q,setTab,setOwner,owner">No leads here.</x-ui.table-empty>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        @if ($leads->hasPages())
+            <div style="padding:14px 18px;border-top:1px solid var(--border)">
+                {{ $leads->links() }}
+            </div>
+        @endif
     </div>
 </div>
