@@ -213,7 +213,7 @@ class LeadAssignmentTest extends TestCase
 
     public function test_only_the_people_switched_on_get_new_leads(): void
     {
-        $this->ali->update(['receives_leads' => false]);
+        $this->ali->forceFill(['receives_leads' => false])->save();
         $abdullah = User::factory()->create(['name' => 'Muhammad Abdullah', 'role_id' => 'officer']);
         $rotation = app(LeadRotation::class);
 
