@@ -36,9 +36,11 @@ class Lead extends Model
         'contacted' => ['Contacted', ['contacted']],
         'outline_shared' => ['Outline shared', ['outline_shared']],
         'demo' => ['Demo / workshop', ['demo']],
-        'interest' => ['Interested / Not interested', ['interested', 'not_interested']],
+        'interested' => ['Interested', ['interested']],
+        'not_interested' => ['Not interested', ['not_interested']],
         'not_eligible' => ['Not eligible', ['not_eligible']],
-        'done' => ['Won & closed', ['won', 'closed']],
+        'won' => ['Won', ['won']],
+        'closed' => ['Closed', ['closed']],
     ];
 
     protected $fillable = [
