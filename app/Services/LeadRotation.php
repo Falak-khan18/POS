@@ -78,7 +78,7 @@ class LeadRotation
             ->chunkById(500, function ($leads) use (&$given) {
                 foreach ($leads as $lead) {
                     $user = $this->next();
-                    Lead::whereKey($lead->id)->update(['assigned_to' => $user->id]);
+                    Lead::whereKey($lead->id)->update(['assigned_to' => $user->id, 'assigned_at' => now()]);
                     $given[$user->name] = ($given[$user->name] ?? 0) + 1;
                 }
             });

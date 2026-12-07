@@ -15,8 +15,8 @@ use Livewire\WithPagination;
  *
  * Staff see the leads assigned to them, plus the earlier leads nobody has been
  * given yet; the first to move one of those takes it. `leads.all` sees everyone's, along with
- * who each lead is assigned to and which login moved it to Contacted, and can
- * hand a lead to somebody else.
+ * who each lead is assigned to, and can hand a lead to somebody else. Everyone
+ * sees when a lead was assigned, and who moved it to Contacted and when.
  */
 new class extends Component {
     use WithPagination;
@@ -199,7 +199,7 @@ new class extends Component {
             'leads' => $leads, 'tabCounts' => $tabCounts, 'total' => (int) $counts->sum(),
             'seeAll' => $seeAll, 'staff' => $staff,
             // Nobody has contacted a lead that is still unread.
-            'showContacted' => $seeAll && $this->tab !== 'unread',
+            'showContacted' => $this->tab !== 'unread',
         ];
     }
 }; ?>
@@ -300,7 +300,15 @@ new class extends Component {
                             </td>
                             <td data-label="Interested in" class="lead-interest">{{ $lead->course_interest ?? '—' }}</td>
                             <td data-label="Source"><x-ui.pill :tone="match ($lead->source) { 'instagram' => 'orange', 'manual' => 'cancelled', default => 'iris' }">{{ ucfirst($lead->source) }}</x-ui.pill></td>
-                            <td data-label="Received" class="tnum" style="white-space:nowrap">{{ Format::date($lead->created_at) }}</td>
+                            <td data-label="Received" class="tnum" style="white-space:nowrap">
+                                <div>
+                                    <div>{{ Format::date($lead->created_at) }}</div>
+                                    {{-- Staff have no Assigned column, so when it reached them shows here. --}}
+                                    @if (! $seeAll && $lead->assigned_to && $lead->assigned_at)
+                                        <div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:2px">Assigned {{ Format::dateTime($lead->assigned_at) }}</div>
+                                    @endif
+                                </div>
+                            </td>
                             @if ($seeAll)
                                 <td data-label="Assigned to">
                                     <select class="select lead-stage" wire:change="assign({{ $lead->id }}, $event.target.value)">
@@ -313,6 +321,9 @@ new class extends Component {
                                             <option value="{{ $person->id }}" @selected($lead->assigned_to === $person->id)>{{ $person->name }}</option>
                                         @endforeach
                                     </select>
+                                    @if ($lead->assigned_to && $lead->assigned_at)
+                                        <div class="tnum" style="font-size:var(--fs-2xs);color:var(--muted);margin-top:4px;white-space:nowrap">{{ Format::dateTime($lead->assigned_at) }}</div>
+                                    @endif
                                 </td>
                             @endif
                             @if ($showContacted)
