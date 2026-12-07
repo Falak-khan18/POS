@@ -132,6 +132,36 @@ class LeadAssignmentTest extends TestCase
         Volt::actingAs($this->eman)->test('pages.leads')->assertDontSee('Ayesha');
     }
 
+    public function test_when_a_lead_was_assigned_is_noted_each_time_it_changes_hands(): void
+    {
+        $this->travelTo(now()->setTime(9, 0));
+        $lead = $this->lead('Ayesha', $this->eman);
+        $this->assertEquals(now(), $lead->fresh()->assigned_at);
+
+        // Moving it along leaves the time it was assigned alone.
+        $this->travelTo(now()->setTime(10, 0));
+        Volt::actingAs($this->eman)->test('pages.leads')
+            ->call('move', $lead->id, 'contacted')
+            ->call('setTab', 'contacted')
+            ->assertSee('Contacted by');
+        $this->assertEquals(now()->setTime(9, 0), $lead->fresh()->assigned_at);
+        $this->assertEquals(now(), $lead->fresh()->contacted_at);
+
+        $this->travelTo(now()->setTime(11, 0));
+        $admin = User::factory()->create(['role_id' => 'admin']);
+        Volt::actingAs($admin)->test('pages.leads')->call('assign', $lead->id, (string) $this->saiqa->id);
+        $this->assertEquals(now(), $lead->fresh()->assigned_at);
+
+        Volt::actingAs($admin)->test('pages.leads')->call('assign', $lead->id, '');
+        $this->assertNull($lead->fresh()->assigned_at);
+
+        // Shared out in bulk, it is stamped too.
+        $this->lead('Bilal', $this->ali);
+        $this->ali->update(['receives_leads' => false]);
+        app(LeadRotation::class)->handOver($this->ali);
+        $this->assertEquals(now(), Lead::where('name', 'Bilal')->first()->assigned_at);
+    }
+
     public function test_a_lead_an_officer_adds_is_their_own(): void
     {
         Volt::actingAs($this->saiqa)->test('pages.leads')->set('fName', 'Walk In')->call('save');

@@ -228,7 +228,12 @@ new #[Layout('components.layouts.super')] class extends Component {
                                 @if ($lead->assignee)
                                     <div class="lead-person">
                                         <x-ui.avatar :name="$lead->assignee->name" :size="26" />
-                                        <span>{{ $lead->assignee->name }}</span>
+                                        <div>
+                                            <div>{{ $lead->assignee->name }}</div>
+                                            @if ($lead->assigned_at)
+                                                <div class="tnum" style="font-size:var(--fs-2xs);color:var(--muted)">{{ Format::dateTime($lead->assigned_at) }}</div>
+                                            @endif
+                                        </div>
                                     </div>
                                 @else
                                     <x-ui.pill tone="cancelled">Unassigned</x-ui.pill>

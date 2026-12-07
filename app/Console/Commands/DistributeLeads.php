@@ -46,7 +46,7 @@ class DistributeLeads extends Command
         $query->orderBy('created_at')->orderBy('id')->select('id')->chunkById(500, function ($leads) use ($rotation, &$given) {
             foreach ($leads as $lead) {
                 $user = $rotation->next();
-                Lead::whereKey($lead->id)->update(['assigned_to' => $user->id]);
+                Lead::whereKey($lead->id)->update(['assigned_to' => $user->id, 'assigned_at' => now()]);
                 $given[$user->name] = ($given[$user->name] ?? 0) + 1;
             }
         });

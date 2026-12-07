@@ -46,16 +46,30 @@ class Lead extends Model
     protected $fillable = [
         'name', 'phone', 'email', 'source', 'external_id', 'course_interest',
         'notes', 'stage', 'stage_changed_at', 'created_by',
-        'assigned_to', 'contacted_by', 'contacted_at',
+        'assigned_to', 'assigned_at', 'contacted_by', 'contacted_at',
         'comment', 'commented_by', 'commented_at',
     ];
 
     protected $casts = [
         'stage_changed_at' => 'datetime',
+        'assigned_at' => 'datetime',
         'contacted_at' => 'datetime',
         'meta_reported_at' => 'datetime',
         'commented_at' => 'datetime',
     ];
+
+    /**
+     * Whenever a lead is handed to somebody (or to nobody), note when.
+     * Bulk query updates skip this, so those set assigned_at themselves.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Lead $lead) {
+            if ($lead->isDirty('assigned_to') && ! $lead->isDirty('assigned_at')) {
+                $lead->assigned_at = $lead->assigned_to === null ? null : now();
+            }
+        });
+    }
 
     public function creator(): BelongsTo
     {
