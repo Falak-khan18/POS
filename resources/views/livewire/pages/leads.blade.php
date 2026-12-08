@@ -343,7 +343,18 @@ new class extends Component {
                             @endif
                             @if ($showResponse)
                                 {{-- Blank if it was handed on after being contacted: that gap means nothing. --}}
-                                <td data-label="Time to contact" class="tnum" style="white-space:nowrap">{{ Format::gap($lead->assigned_at, $lead->contacted_at) ?: '—' }}</td>
+                                @php
+                                    $gap = Format::gap($lead->assigned_at, $lead->contacted_at);
+                                    $waited = $gap === '' ? null : $lead->assigned_at->diffInMinutes($lead->contacted_at);
+                                @endphp
+                                <td data-label="Time to contact" class="tnum" style="white-space:nowrap">
+                                    {{-- Green within 15 minutes, amber within the hour, red after that. --}}
+                                    @if ($waited === null)
+                                        —
+                                    @else
+                                        <x-ui.pill :tone="$waited <= 15 ? 'paid' : ($waited <= 60 ? 'unpaid' : 'overdue')">{{ $gap }}</x-ui.pill>
+                                    @endif
+                                </td>
                             @endif
                             <td data-label="Stage">
                                 <select class="select lead-stage" wire:change="move({{ $lead->id }}, $event.target.value)">
