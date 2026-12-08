@@ -239,8 +239,8 @@ new class extends Component {
 
     <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
         @foreach (Lead::TABS as $key => [$label])
-            <button wire:click="setTab('{{ $key }}')"
-                    class="btn btn-sm {{ $tab === $key ? 'btn-primary' : 'btn-ghost' }}">
+            <button wire:click="setTab('{{ $key }}')" data-tab="{{ $key }}"
+                    class="btn btn-sm lead-tab {{ $tab === $key ? 'is-active' : '' }}">
                 {{ $label }}
                 <span class="tnum" style="opacity:.65;margin-left:4px">{{ number_format($tabCounts[$key]) }}</span>
             </button>
