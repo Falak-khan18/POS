@@ -200,6 +200,8 @@ new class extends Component {
             'seeAll' => $seeAll, 'staff' => $staff,
             // Nobody has contacted a lead that is still unread.
             'showContacted' => $this->tab !== 'unread',
+            // How long each lead waited, from reaching someone's list to being contacted.
+            'showResponse' => $this->tab === 'contacted',
         ];
     }
 }; ?>
@@ -262,6 +264,7 @@ new class extends Component {
                         <th>Received</th>
                         @if ($seeAll)<th>Assigned to</th>@endif
                         @if ($showContacted)<th>Contacted by</th>@endif
+                        @if ($showResponse)<th>Time to contact</th>@endif
                         <th>Stage</th>
                     </tr>
                 </thead>
@@ -337,6 +340,10 @@ new class extends Component {
                                         —
                                     @endif
                                 </td>
+                            @endif
+                            @if ($showResponse)
+                                {{-- Blank if it was handed on after being contacted: that gap means nothing. --}}
+                                <td data-label="Time to contact" class="tnum" style="white-space:nowrap">{{ Format::gap($lead->assigned_at, $lead->contacted_at) ?: '—' }}</td>
                             @endif
                             <td data-label="Stage">
                                 <select class="select lead-stage" wire:change="move({{ $lead->id }}, $event.target.value)">
