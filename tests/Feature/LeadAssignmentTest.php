@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\SuperAdmin;
 use App\Models\User;
 use App\Services\LeadRotation;
+use App\Support\Format;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -160,6 +161,32 @@ class LeadAssignmentTest extends TestCase
         $this->ali->update(['receives_leads' => false]);
         app(LeadRotation::class)->handOver($this->ali);
         $this->assertEquals(now(), Lead::where('name', 'Bilal')->first()->assigned_at);
+    }
+
+    public function test_the_contacted_tab_shows_how_long_a_lead_waited_to_be_contacted(): void
+    {
+        $this->travelTo(now()->setTime(9, 0));
+        $lead = $this->lead('Ayesha', $this->eman);
+
+        $this->travelTo(now()->setTime(11, 25));
+        Volt::actingAs($this->eman)->test('pages.leads')
+            ->call('move', $lead->id, 'contacted')
+            ->call('setTab', 'contacted')
+            ->assertSee('Time to contact')
+            ->assertSee('2 h 25 min')
+            ->call('setTab', 'unread')
+            ->assertDontSee('Time to contact');
+    }
+
+    public function test_a_gap_reads_in_the_largest_sensible_units(): void
+    {
+        $at = now();
+        $this->assertSame('under 1 min', Format::gap($at, $at->copy()->addSeconds(30)));
+        $this->assertSame('45 min', Format::gap($at, $at->copy()->addMinutes(45)));
+        $this->assertSame('3 h', Format::gap($at, $at->copy()->addHours(3)));
+        $this->assertSame('2 d 4 h', Format::gap($at, $at->copy()->addHours(52)->addMinutes(10)));
+        $this->assertSame('', Format::gap($at, $at->copy()->subHour()));
+        $this->assertSame('', Format::gap(null, $at));
     }
 
     public function test_a_lead_an_officer_adds_is_their_own(): void

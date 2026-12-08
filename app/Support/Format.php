@@ -70,6 +70,37 @@ final class Format
     }
 
     /**
+     * How long it was from one moment to the next: "under 1 min", "45 min",
+     * "3 h 20 min", "2 d 4 h". Blank when either end is missing or the second
+     * comes before the first, since a gap like that tells nobody anything.
+     */
+    public static function gap(CarbonInterface|string|null $from, CarbonInterface|string|null $to): string
+    {
+        if ($from === null || $to === null) {
+            return '';
+        }
+        $from = $from instanceof CarbonInterface ? $from : Carbon::parse($from);
+        $to = $to instanceof CarbonInterface ? $to : Carbon::parse($to);
+
+        $minutes = (int) floor(($to->getTimestamp() - $from->getTimestamp()) / 60);
+        if ($minutes < 0) {
+            return '';
+        }
+        if ($minutes < 1) {
+            return 'under 1 min';
+        }
+        if ($minutes < 60) {
+            return $minutes.' min';
+        }
+        $hours = intdiv($minutes, 60);
+        if ($hours < 24) {
+            return $hours.' h'.($minutes % 60 ? ' '.($minutes % 60).' min' : '');
+        }
+
+        return intdiv($hours, 24).' d'.($hours % 24 ? ' '.($hours % 24).' h' : '');
+    }
+
+    /**
      * "PKT", for documents that leave the building.
      *
      * On screen the zone is not worth the pixels — everyone reading it is in
