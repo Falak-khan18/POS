@@ -174,6 +174,7 @@ class LeadAssignmentTest extends TestCase
             ->call('setTab', 'contacted')
             ->assertSee('Time to contact')
             ->assertSee('2 h 25 min')
+            ->assertSeeHtml('pill-overdue')
             ->call('setTab', 'unread')
             ->assertDontSee('Time to contact');
     }
