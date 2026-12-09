@@ -82,10 +82,15 @@ final class Format
         $from = $from instanceof CarbonInterface ? $from : Carbon::parse($from);
         $to = $to instanceof CarbonInterface ? $to : Carbon::parse($to);
 
-        $minutes = (int) floor(($to->getTimestamp() - $from->getTimestamp()) / 60);
-        if ($minutes < 0) {
-            return '';
-        }
+        $seconds = $to->getTimestamp() - $from->getTimestamp();
+
+        return $seconds < 0 ? '' : self::duration($seconds);
+    }
+
+    /** A length of time, in the same words as {@see gap()}: "45 min", "3 h 20 min". */
+    public static function duration(int $seconds): string
+    {
+        $minutes = intdiv(max(0, $seconds), 60);
         if ($minutes < 1) {
             return 'under 1 min';
         }

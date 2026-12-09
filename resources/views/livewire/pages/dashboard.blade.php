@@ -1,12 +1,91 @@
 <?php
 
 use App\Models\Admission;
+use App\Models\LeadContactAverage;
+use App\Models\User;
+use App\Services\LeadContactTimes;
+use App\Services\LeadRotation;
 use App\Services\Ledger;
 use App\Support\Clock;
 use App\Support\Format;
 use Livewire\Volt\Component;
 
 new class extends Component {
+    /** Whose daily time-to-contact history is shown: 0 for the viewer's own. */
+    public int $contactFor = 0;
+
+    /** How many days of that history are shown. */
+    public int $contactDays = 14;
+
+    /** Clicking the person already selected goes back to the viewer's own. */
+    public function showContactFor(int $userId): void
+    {
+        abort_unless(auth()->user()->can('leads.all'), 403);
+        $this->contactFor = $this->contactFor === $userId ? 0 : $userId;
+        $this->contactDays = 14;
+    }
+
+    public function moreContactDays(): void
+    {
+        $this->contactDays = min(365, $this->contactDays + 30);
+    }
+
+    /**
+     * Average time to contact a lead: the viewer's own (today, the last 7 and
+     * 30 days, and day by day), and for `leads.all` everyone's side by side.
+     * Read from lead_contact_averages, which is kept up to date as leads are
+     * contacted (see App\Services\LeadContactTimes).
+     */
+    private function contactTimes(User $user): ?array
+    {
+        $seeAll = $user->can('leads.all');
+        if (! $user->can('leads.manage')) {
+            return null;
+        }
+
+        $today = Clock::now()->startOfDay();
+        $since30 = $today->copy()->subDays(29)->format('Y-m-d');
+        $since7 = $today->copy()->subDays(6)->format('Y-m-d');
+        $todayKey = $today->format('Y-m-d');
+
+        $summary = function ($rows) use ($since7, $todayKey) {
+            return [
+                'today' => LeadContactTimes::combine($rows->filter(fn ($r) => $r->date->format('Y-m-d') === $todayKey)),
+                'week' => LeadContactTimes::combine($rows->filter(fn ($r) => $r->date->format('Y-m-d') >= $since7)),
+                'month' => LeadContactTimes::combine($rows),
+            ];
+        };
+
+        $recent = LeadContactAverage::whereDate('date', '>=', $since30)->get();
+
+        $team = null;
+        if ($seeAll) {
+            $ids = app(LeadRotation::class)->members()->pluck('id')
+                ->merge($recent->pluck('user_id'))->unique();
+            $team = User::withTrashed()->whereIn('id', $ids)->orderBy('name')->get(['id', 'name'])
+                ->map(fn (User $u) => ['user' => $u] + $summary($recent->where('user_id', $u->id)));
+        }
+
+        $forId = $seeAll && $this->contactFor ? $this->contactFor : $user->id;
+        $forName = $forId === $user->id ? null : User::withTrashed()->find($forId)?->name;
+
+        // Someone who neither gets leads nor has contacted any has nothing to show.
+        $hasOwn = $user->receives_leads || LeadContactAverage::where('user_id', $user->id)->exists();
+        if (! $hasOwn && ! $seeAll) {
+            return null;
+        }
+
+        $historyQuery = LeadContactAverage::where('user_id', $forId);
+
+        return [
+            'own' => $hasOwn ? $summary($recent->where('user_id', $user->id)) : null,
+            'team' => $team,
+            'forName' => $forName,
+            'history' => (clone $historyQuery)->orderByDesc('date')->limit($this->contactDays)->get(),
+            'historyMore' => (clone $historyQuery)->count() > $this->contactDays,
+        ];
+    }
+
     /**
      * The things this user can start from here, in one click.
      *
@@ -96,6 +175,7 @@ new class extends Component {
             'byCourse' => $byCourse,
             'attention' => $attention,
             'quickActions' => $this->quickActions($user),
+            'contact' => $this->contactTimes($user),
             // Scoped through visibleTo, so an officer sees their own enrolments
             // and an admin sees the institute's. Money is deliberately left off
             // these rows: the fee belongs on the challan, and this panel has to
@@ -199,6 +279,95 @@ new class extends Component {
                     <x-icon name="chevron-right" :size="16" style="color:var(--faint);flex:none" />
                 </a>
             @endforeach
+        </div>
+    @endif
+
+    {{-- Average time to contact a lead: from reaching someone's list to being
+         moved to Contacted, per day. Green within 15 min, amber within the hour. --}}
+    @if ($contact)
+        @php
+            $tone = fn ($a) => App\Models\Lead::contactTone(intdiv($a['average_seconds'], 60));
+            $leadsWord = fn (int $n) => $n.' '.($n === 1 ? 'lead' : 'leads');
+        @endphp
+        <div class="panel" style="margin-bottom:22px">
+            <div class="panel-head"><x-icon name="clock" :size="18" style="color:var(--orange)" /><h3 class="panel-title">Average time to contact leads</h3></div>
+
+            @if ($contact['own'])
+                <div class="grid-3" style="padding:16px 22px;border-bottom:1px solid var(--surface3)">
+                    @foreach (['today' => 'Today', 'week' => 'Last 7 days', 'month' => 'Last 30 days'] as $key => $label)
+                        @php $a = $contact['own'][$key]; @endphp
+                        <div>
+                            <div style="font-size:var(--fs-xs);color:var(--muted);font-weight:600;letter-spacing:.02em;margin-bottom:6px">{{ $key === 'today' ? 'YOUR AVERAGE TODAY' : strtoupper($label) }}</div>
+                            @if ($a)
+                                <x-ui.pill :tone="$tone($a)" class="tnum" style="font-size:var(--fs-md);font-weight:800">{{ Format::duration($a['average_seconds']) }}</x-ui.pill>
+                                <div class="tnum" style="font-size:var(--fs-xs);color:var(--muted);margin-top:6px">over {{ $leadsWord($a['leads']) }}</div>
+                            @else
+                                <div style="font-size:var(--fs-sm);color:var(--faint)">No leads contacted</div>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+
+            @if ($contact['team'] !== null)
+                <div style="padding:14px 22px 4px;font-size:var(--fs-xs);color:var(--muted);font-weight:600;letter-spacing:.02em">EVERYONE · click a name for their day-by-day averages</div>
+                <div class="scroll-x">
+                    <table class="table table-cards">
+                        <thead><tr><th>Member</th><th>Today</th><th>Last 7 days</th><th>Last 30 days</th></tr></thead>
+                        <tbody>
+                            @forelse ($contact['team'] as $row)
+                                <tr wire:click="showContactFor({{ $row['user']->id }})" style="cursor:pointer;{{ $contactFor === $row['user']->id ? 'background:var(--surface2)' : '' }}">
+                                    <td data-label="Member" style="font-weight:600;color:var(--ink)">{{ $row['user']->name }}</td>
+                                    @foreach (['today' => 'Today', 'week' => 'Last 7 days', 'month' => 'Last 30 days'] as $key => $label)
+                                        <td data-label="{{ $label }}" class="tnum" style="white-space:nowrap">
+                                            @if ($row[$key])
+                                                <x-ui.pill :tone="$tone($row[$key])">{{ Format::duration($row[$key]['average_seconds']) }}</x-ui.pill>
+                                                <span style="font-size:var(--fs-2xs);color:var(--muted)">{{ $leadsWord($row[$key]['leads']) }}</span>
+                                            @else
+                                                —
+                                            @endif
+                                        </td>
+                                    @endforeach
+                                </tr>
+                            @empty
+                                <tr><td colspan="4" class="empty-state">Nobody gets leads yet.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            <div style="padding:14px 22px 4px;display:flex;align-items:center;gap:10px">
+                <div style="flex:1;font-size:var(--fs-xs);color:var(--muted);font-weight:600;letter-spacing:.02em">
+                    {{ $contact['forName'] ? strtoupper($contact['forName']).'’S' : 'YOUR' }} DAILY AVERAGES
+                </div>
+                @if ($contact['forName'])
+                    <button type="button" class="btn btn-ghost btn-sm" wire:click="showContactFor({{ $contactFor }})">Show mine</button>
+                @endif
+            </div>
+            <div class="scroll-x">
+                <table class="table table-cards">
+                    <thead><tr><th>Day</th><th>Leads contacted</th><th>Average time to contact</th></tr></thead>
+                    <tbody>
+                        @forelse ($contact['history'] as $day)
+                            <tr>
+                                <td data-label="Day" class="tnum" style="white-space:nowrap">{{ Format::calendarDate($day->date) }}{{ $day->date->format('Y-m-d') === Clock::now()->format('Y-m-d') ? ' · today' : '' }}</td>
+                                <td data-label="Leads contacted" class="tnum">{{ $day->leads }}</td>
+                                <td data-label="Average time to contact" class="tnum">
+                                    <x-ui.pill :tone="App\Models\Lead::contactTone(intdiv($day->average_seconds, 60))">{{ Format::duration($day->average_seconds) }}</x-ui.pill>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="3" class="empty-state">No leads contacted yet.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            @if ($contact['historyMore'])
+                <div style="padding:12px 22px">
+                    <button type="button" class="btn btn-ghost btn-sm" wire:click="moreContactDays">Show earlier days</button>
+                </div>
+            @endif
         </div>
     @endif
 

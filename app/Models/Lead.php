@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Services\LeadContactTimes;
+use App\Support\Clock;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -69,6 +71,39 @@ class Lead extends Model
                 $lead->assigned_at = $lead->assigned_to === null ? null : now();
             }
         });
+
+        // Keep the contacter's average time to contact for that day up to
+        // date, and the day it used to count on if it has moved.
+        static::saved(function (Lead $lead) {
+            if (! $lead->wasRecentlyCreated && ! $lead->wasChanged(['contacted_by', 'contacted_at', 'assigned_at'])) {
+                return;
+            }
+            $times = app(LeadContactTimes::class);
+            $pairs = [
+                [$lead->getOriginal('contacted_by'), $lead->getOriginal('contacted_at')],
+                [$lead->contacted_by, $lead->contacted_at],
+            ];
+            $done = [];
+            foreach ($pairs as [$by, $at]) {
+                if ($by === null || $at === null) {
+                    continue;
+                }
+                $day = Clock::local($at)->format('Y-m-d');
+                if (! isset($done[$by.'|'.$day])) {
+                    $done[$by.'|'.$day] = true;
+                    $times->record((int) $by, $day);
+                }
+            }
+        });
+    }
+
+    /**
+     * The colour a wait before contact is shown in: green within 15 minutes,
+     * amber within the hour, red after that.
+     */
+    public static function contactTone(int $minutes): string
+    {
+        return $minutes <= 15 ? 'paid' : ($minutes <= 60 ? 'unpaid' : 'overdue');
     }
 
     public function creator(): BelongsTo
