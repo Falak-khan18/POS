@@ -352,7 +352,7 @@ new class extends Component {
                                     @if ($waited === null)
                                         —
                                     @else
-                                        <x-ui.pill :tone="$waited <= 15 ? 'paid' : ($waited <= 60 ? 'unpaid' : 'overdue')">{{ $gap }}</x-ui.pill>
+                                        <x-ui.pill :tone="Lead::contactTone($waited)">{{ $gap }}</x-ui.pill>
                                     @endif
                                 </td>
                             @endif

@@ -134,3 +134,14 @@ Schedule::command('leads:report-meta')
     ->when(fn () => filled(config('services.meta.dataset_id')) && filled(config('services.meta.capi_token') ?: config('services.meta.token')))
     ->withoutOverlapping(10)
     ->onFailure(fn () => logger()->warning('Reporting lead outcomes to Meta failed — see leads:report-meta.'));
+
+/*
+| Each person's average time to contact a lead, for yesterday and today. The
+| rows are kept up to date as leads are contacted; this settles yesterday once
+| it is over and picks up anything changed outside the Leads screen.
+*/
+Schedule::command('leads:record-contact-times')
+    ->dailyAt('00:15')
+    ->timezone(config('institute.timezone'))
+    ->withoutOverlapping(30)
+    ->onFailure(fn () => logger()->warning('Recording lead contact times failed — see leads:record-contact-times.'));
