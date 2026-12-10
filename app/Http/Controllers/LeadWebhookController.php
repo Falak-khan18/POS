@@ -57,7 +57,7 @@ class LeadWebhookController extends Controller
             $lead->fill($attributes + [
                 'stage' => 'unread',
                 'stage_changed_at' => now(),
-                'assigned_to' => $rotation->next()?->id,
+                ...$rotation->forNewLead(),
             ])->save();
         }
 

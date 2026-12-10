@@ -101,6 +101,7 @@ new #[Layout('components.layouts.super')] class extends Component {
                 'contacted' => (int) ($contacted[$u->id] ?? 0),
             ]),
             'unassigned' => (int) ($held[0]->n ?? 0),
+            'queued' => Lead::whereNull('assigned_to')->whereNotNull('queued_at')->count(),
             'nextId' => $rotation->peek()?->id,
             // Anyone who holds a lead, so a deactivated officer's can be found.
             'staff' => User::withTrashed()->whereIn('id', Lead::query()->select('assigned_to')->whereNotNull('assigned_to'))
@@ -141,8 +142,10 @@ new #[Layout('components.layouts.super')] class extends Component {
                         <div style="font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ $row['user']->name }}</div>
                         @if ($nextId === $row['user']->id)
                             <x-ui.pill tone="paid" :dot="true" style="margin-top:3px">Next lead</x-ui.pill>
+                        @elseif ($row['user']->onShift())
+                            <div style="font-size:var(--fs-2xs);color:var(--paid);font-weight:600">On shift</div>
                         @else
-                            <div style="font-size:var(--fs-2xs);color:var(--faint)">In rotation</div>
+                            <div style="font-size:var(--fs-2xs);color:var(--faint)" title="{{ $row['user']->shiftLabel() }}">Off shift · {{ $row['user']->shift_start }}–{{ $row['user']->shift_end }}</div>
                         @endif
                     </div>
                 </div>
@@ -158,7 +161,13 @@ new #[Layout('components.layouts.super')] class extends Component {
                 <div class="avatar" style="width:34px;height:34px;color:var(--muted)"><x-icon name="users" :size="16" /></div>
                 <div style="text-align:left">
                     <div style="font-weight:700;color:var(--ink)">Not assigned</div>
-                    <div style="font-size:var(--fs-2xs);color:var(--faint)">Earlier leads, shared with all staff</div>
+                    <div style="font-size:var(--fs-2xs);color:var(--faint)">
+                        @if ($queued)
+                            {{ number_format($queued) }} waiting for the next shift
+                        @else
+                            Earlier leads, shared with all staff
+                        @endif
+                    </div>
                 </div>
             </div>
             <div class="lead-rota-stats tnum">

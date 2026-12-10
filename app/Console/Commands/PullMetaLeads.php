@@ -183,7 +183,7 @@ class PullMetaLeads extends Command
             'source' => $source,
             'stage' => 'unread',
             'stage_changed_at' => now(),
-            'assigned_to' => $this->rotation->next()?->id,
+            ...$this->rotation->forNewLead(),
         ]);
 
         // When the person filled the form in, so older leads brought in with

@@ -48,13 +48,14 @@ class Lead extends Model
     protected $fillable = [
         'name', 'phone', 'email', 'source', 'external_id', 'course_interest',
         'notes', 'stage', 'stage_changed_at', 'created_by',
-        'assigned_to', 'assigned_at', 'contacted_by', 'contacted_at',
+        'assigned_to', 'assigned_at', 'queued_at', 'contacted_by', 'contacted_at',
         'comment', 'commented_by', 'commented_at',
     ];
 
     protected $casts = [
         'stage_changed_at' => 'datetime',
         'assigned_at' => 'datetime',
+        'queued_at' => 'datetime',
         'contacted_at' => 'datetime',
         'meta_reported_at' => 'datetime',
         'commented_at' => 'datetime',
@@ -69,6 +70,10 @@ class Lead extends Model
         static::saving(function (Lead $lead) {
             if ($lead->isDirty('assigned_to') && ! $lead->isDirty('assigned_at')) {
                 $lead->assigned_at = $lead->assigned_to === null ? null : now();
+            }
+            // Once somebody has it, it is no longer waiting for a shift.
+            if ($lead->assigned_to !== null) {
+                $lead->queued_at = null;
             }
         });
 
@@ -106,6 +111,25 @@ class Lead extends Model
         return $minutes <= 15 ? 'paid' : ($minutes <= 60 ? 'unpaid' : 'overdue');
     }
 
+    /**
+     * How long the lead waited to be contacted, in seconds, counting only from
+     * the start of the contacter's shift: a lead that reached them at night
+     * starts counting when they came on. Contacted before that shift began, it
+     * waited no time at all. Null if it was not contacted, or was handed on
+     * after it was contacted (that gap means nothing).
+     */
+    public function waitSeconds(?User $contacter = null): ?int
+    {
+        if ($this->assigned_at === null || $this->contacted_at === null || $this->contacted_at->lessThan($this->assigned_at)) {
+            return null;
+        }
+
+        $who = $contacter ?? $this->contacter ?? $this->assignee;
+        $from = $who ? $who->shiftStartFor($this->assigned_at) : $this->assigned_at;
+
+        return max(0, $this->contacted_at->getTimestamp() - $from->getTimestamp());
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
@@ -133,6 +157,9 @@ class Lead extends Model
      * Staff see the leads assigned to them, and the earlier leads nobody has
      * been given yet (from before the rotation); leads.all sees everyone's.
      * Whoever first works one of those earlier leads takes it (see move()).
+     * A lead waiting for somebody to come on shift (queued_at) is nobody's
+     * yet, so staff do not see it: whoever grabbed it early would have a wait
+     * of nothing to show for it.
      */
     public function scopeVisibleTo(Builder $q, User $user): Builder
     {
@@ -140,7 +167,8 @@ class Lead extends Model
             return $q;
         }
 
-        return $q->where(fn ($w) => $w->where('assigned_to', $user->id)->orWhereNull('assigned_to'));
+        return $q->where(fn ($w) => $w->where('assigned_to', $user->id)
+            ->orWhere(fn ($n) => $n->whereNull('assigned_to')->whereNull('queued_at')));
     }
 
     /** Leads still being worked: not won, closed, not interested or not eligible. */

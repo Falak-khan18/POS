@@ -13,6 +13,7 @@ use Illuminate\Console\Command;
  * here when assignment was introduced, and for any that arrived while nobody
  * was in the rotation. Only Unread leads by default: one somebody has already
  * worked is better handed over by a person who knows who worked it.
+ * Only the people on shift now share them.
  */
 class DistributeLeads extends Command
 {
@@ -29,13 +30,20 @@ class DistributeLeads extends Command
 
             return self::FAILURE;
         }
+        // Handed to somebody off shift, a lead would sit until they are back and
+        // count all that time against them.
+        if ($rotation->onShift()->isEmpty()) {
+            $this->error('Nobody in the rotation is on shift now. Run this during shift hours.');
+
+            return self::FAILURE;
+        }
 
         $query = Lead::whereNull('assigned_to')
             ->when(! $this->option('all'), fn ($q) => $q->where('stage', 'unread'));
 
         if ($this->option('dry-run')) {
             $total = $query->count();
-            $people = $rotation->members();
+            $people = $rotation->onShift();
             $this->info("{$total} leads would be shared between {$people->count()} people (about ".(int) ceil($total / $people->count()).' each):');
             $people->each(fn ($u) => $this->line('  '.$u->name));
 

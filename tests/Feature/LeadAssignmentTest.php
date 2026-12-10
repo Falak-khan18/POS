@@ -36,9 +36,12 @@ class LeadAssignmentTest extends TestCase
         // them out so the rotation is exactly the three people below.
         User::query()->update(['is_active' => false]);
 
-        $this->eman = User::factory()->create(['name' => 'Eman', 'role_id' => 'officer', 'receives_leads' => true]);
-        $this->ali = User::factory()->create(['name' => 'Ali Raza', 'role_id' => 'officer', 'receives_leads' => true]);
-        $this->saiqa = User::factory()->create(['name' => 'Saiqa', 'role_id' => 'officer', 'receives_leads' => true]);
+        // On shift around the clock, so turns here do not depend on the hour the
+        // suite runs at; LeadShiftsTest covers shifts.
+        $allDay = ['role_id' => 'officer', 'receives_leads' => true, 'shift_start' => '00:00', 'shift_end' => '00:00'];
+        $this->eman = User::factory()->create(['name' => 'Eman'] + $allDay);
+        $this->ali = User::factory()->create(['name' => 'Ali Raza'] + $allDay);
+        $this->saiqa = User::factory()->create(['name' => 'Saiqa'] + $allDay);
     }
 
     private function lead(string $name, ?User $to, string $stage = 'unread'): Lead

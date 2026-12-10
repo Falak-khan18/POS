@@ -19,6 +19,10 @@ use Illuminate\Support\Facades\Cache;
  *
  * The marker lives in the cache, as the Meta pull's cursor does. Losing it
  * costs nothing but the turn starting again from the first person.
+ *
+ * Only people on shift take a turn (User::onShift()). A lead that arrives when
+ * nobody is on shift waits in a queue, unassigned, and assignQueued() hands it
+ * out when the first person comes on, so its wait before contact starts then.
  */
 class LeadRotation
 {
@@ -38,16 +42,66 @@ class LeadRotation
             ->get();
     }
 
-    /** Whose turn it is, without moving the turn on. */
+    /** Everyone taking a turn who is on shift now, in turn order. */
+    public function onShift(): Collection
+    {
+        return $this->members()->filter(fn (User $u) => $u->onShift())->values();
+    }
+
+    /** Whose turn it is, without moving the turn on. Null when nobody is on shift. */
     public function peek(): ?User
     {
-        $members = $this->members();
+        $members = $this->onShift();
         $last = (int) Cache::get(self::LAST_KEY, 0);
 
         return $members->firstWhere('id', '>', $last) ?? $members->first();
     }
 
-    /** Whose turn it is, and move the turn on. Null when nobody takes leads. */
+    /**
+     * Who a lead arriving now goes to, as the columns to create it with: the
+     * next person on shift, or the queue if nobody is. With nobody in the
+     * rotation at all it is simply unassigned, shared with all staff.
+     *
+     * @return array{assigned_to: int|null, queued_at?: \Illuminate\Support\Carbon}
+     */
+    public function forNewLead(): array
+    {
+        if ($this->members()->isEmpty()) {
+            return ['assigned_to' => null];
+        }
+
+        $user = $this->next();
+
+        return $user ? ['assigned_to' => $user->id] : ['assigned_to' => null, 'queued_at' => now()];
+    }
+
+    /**
+     * Hand the leads waiting for a shift to the people now on it, oldest
+     * first, in turn. Each one's wait before contact is counted from now.
+     *
+     * @return array<string, int> How many each person got, by name.
+     */
+    public function assignQueued(): array
+    {
+        if ($this->onShift()->isEmpty()) {
+            return [];
+        }
+
+        $given = [];
+        Lead::whereNull('assigned_to')->whereNotNull('queued_at')
+            ->orderBy('queued_at')->orderBy('id')->select('id')
+            ->chunkById(500, function ($leads) use (&$given) {
+                foreach ($leads as $lead) {
+                    $user = $this->next();
+                    Lead::whereKey($lead->id)->update(['assigned_to' => $user->id, 'assigned_at' => now(), 'queued_at' => null]);
+                    $given[$user->name] = ($given[$user->name] ?? 0) + 1;
+                }
+            });
+
+        return $given;
+    }
+
+    /** Whose turn it is, and move the turn on. Null when nobody on shift takes leads. */
     public function next(): ?User
     {
         $user = $this->peek();
@@ -63,6 +117,7 @@ class LeadRotation
      * first, carrying on the turn from where it stands. Call it once they are
      * out of the rotation, or some come straight back to them. Finished leads
      * (won, closed, not interested, not eligible) stay with them as a record.
+     * With nobody on shift, they wait in the queue for the next shift.
      *
      * @return array<string, int> How many each person got, by name.
      */
@@ -78,6 +133,12 @@ class LeadRotation
             ->chunkById(500, function ($leads) use (&$given) {
                 foreach ($leads as $lead) {
                     $user = $this->next();
+                    if (! $user) {
+                        Lead::whereKey($lead->id)->update(['assigned_to' => null, 'assigned_at' => null, 'queued_at' => now()]);
+                        $given['Waiting for the next shift'] = ($given['Waiting for the next shift'] ?? 0) + 1;
+
+                        continue;
+                    }
                     Lead::whereKey($lead->id)->update(['assigned_to' => $user->id, 'assigned_at' => now()]);
                     $given[$user->name] = ($given[$user->name] ?? 0) + 1;
                 }

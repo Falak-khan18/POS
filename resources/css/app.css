@@ -312,6 +312,12 @@ td.tnum, th.tnum { white-space: nowrap; }
 .lead-tab[data-tab="not_eligible"] { --tab:#78716c; }
 .lead-tab[data-tab="won"] { --tab:#059669; }
 .lead-tab[data-tab="closed"] { --tab:#475569; }
+/* Shift hours and days on the super admin's Staff page. */
+.shift-edit { display:flex; flex-direction:column; gap:6px; }
+.shift-time { width:auto; min-width:7.2em; height:2.3em; padding:0 .5em; }
+.shift-days { display:flex; gap:3px; }
+.shift-days button { width:1.9em; height:1.9em; border-radius:6px; border:1px solid var(--border2); background:var(--surface); color:var(--muted); font-size:var(--fs-2xs); font-weight:700; cursor:pointer; }
+.shift-days button.is-on { background:var(--navy); border-color:var(--navy); color:#fff; }
 /* Superadmin Leads: one card per person in the rotation, which doubles as the
    filter for their leads. */
 .lead-rota { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr)); gap:12px; margin-bottom:18px; }
