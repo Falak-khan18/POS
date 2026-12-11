@@ -5,7 +5,6 @@ namespace App\Models;
 use App\Support\Clock;
 use App\Support\Format;
 use Carbon\CarbonInterface;
-use Illuminate\Support\Carbon;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 
 /**
  * A staff login (spec §2.1). Role is a thin string key into `roles`; all access
@@ -76,6 +76,7 @@ class User extends Authenticatable
         if ($start < $end) {
             return $works($t) && $hm >= $start && $hm < $end;
         }
+
         // Past midnight: the evening part is today's shift, the early hours yesterday's.
         return $hm >= $start ? $works($t) : ($hm < $end && $works($t->copy()->subDay()));
     }

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Lead;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
@@ -62,7 +63,7 @@ class LeadRotation
      * next person on shift, or the queue if nobody is. With nobody in the
      * rotation at all it is simply unassigned, shared with all staff.
      *
-     * @return array{assigned_to: int|null, queued_at?: \Illuminate\Support\Carbon}
+     * @return array{assigned_to: int|null, queued_at?: Carbon}
      */
     public function forNewLead(): array
     {
