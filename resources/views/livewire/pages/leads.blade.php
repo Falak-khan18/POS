@@ -83,9 +83,9 @@ new class extends Component {
 
         // Whoever adds a lead keeps it. The exception is someone who oversees
         // leads without taking a turn at them: theirs goes into the rotation.
-        $assignee = $user->can('leads.all') && ! $user->receives_leads
-            ? app(LeadRotation::class)->next()?->id
-            : $user->id;
+        $assignment = $user->can('leads.all') && ! $user->receives_leads
+            ? app(LeadRotation::class)->forNewLead()
+            : ['assigned_to' => $user->id];
 
         Lead::create([
             'name' => $name,
@@ -97,7 +97,7 @@ new class extends Component {
             'stage' => 'unread',
             'stage_changed_at' => now(),
             'created_by' => $user->id,
-            'assigned_to' => $assignee,
+            ...$assignment,
         ]);
 
         $this->formOpen = false;
@@ -186,7 +186,7 @@ new class extends Component {
         $tabCounts = collect(Lead::TABS)->map(fn ($t) => (int) $counts->only($t[1])->sum());
 
         $leads = $mine()->whereIn('stage', Lead::TABS[$this->tab][1])
-            ->with(['assignee:id,name', 'contacter:id,name', 'commenter:id,name'])
+            ->with(['assignee:id,name', 'contacter:id,name,shift_start,shift_end,shift_days', 'commenter:id,name'])
             ->when($term !== '', fn ($q) => $q->where(fn ($w) => $w
                 ->where('name', 'like', '%'.$term.'%')
                 ->orWhere('phone', 'like', '%'.$term.'%')
@@ -274,6 +274,9 @@ new class extends Component {
                             <td data-label="Lead">
                                 <div>
                                     <div style="font-weight:700;color:var(--ink)">{{ $lead->name }}</div>
+                                    @if ($seeAll && $lead->assigned_to === null && $lead->queued_at)
+                                        <x-ui.pill tone="unpaid" style="margin-top:3px" title="Came in while nobody was on shift. Goes to whoever comes on shift first.">Waiting for shift</x-ui.pill>
+                                    @endif
                                     @if (! $seeAll && $lead->assigned_to === null)
                                         <x-ui.pill tone="cancelled" style="margin-top:3px" title="From before the rotation. Moving it makes it yours.">Earlier lead</x-ui.pill>
                                     @endif
@@ -344,8 +347,10 @@ new class extends Component {
                             @if ($showResponse)
                                 {{-- Blank if it was handed on after being contacted: that gap means nothing. --}}
                                 @php
-                                    $gap = Format::gap($lead->assigned_at, $lead->contacted_at);
-                                    $waited = $gap === '' ? null : $lead->assigned_at->diffInMinutes($lead->contacted_at);
+                                    // Counted from the start of the contacter's shift, as their average is.
+                                    $seconds = $lead->waitSeconds();
+                                    $gap = $seconds === null ? '' : Format::duration($seconds);
+                                    $waited = $seconds === null ? null : intdiv($seconds, 60);
                                 @endphp
                                 <td data-label="Time to contact" class="tnum" style="white-space:nowrap">
                                     {{-- Green within 15 minutes, amber within the hour, red after that. --}}

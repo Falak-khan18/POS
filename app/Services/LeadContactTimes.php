@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Lead;
 use App\Models\LeadContactAverage;
+use App\Models\User;
 use App\Support\Clock;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
@@ -14,9 +15,10 @@ use Illuminate\Support\Collection;
  *
  * A lead counts on the day (institute clock) it was moved to Contacted, for
  * the login that moved it, and its wait is the time from reaching somebody's
- * list (assigned_at) to that move — the same figure as the Time to contact
- * pill on the Leads screen. A lead handed on after it was contacted has no
- * sensible wait and is left out, as the pill leaves it blank.
+ * list (assigned_at), or from the start of their next shift if it reached
+ * them off shift, to that move — Lead::waitSeconds(), the same figure as the
+ * Time to contact pill on the Leads screen. A lead handed on after it was
+ * contacted has no sensible wait and is left out, as the pill leaves it blank.
  *
  * Results are stored in lead_contact_averages, so earlier days stay as they
  * were even if a lead is later reassigned.
@@ -29,14 +31,15 @@ class LeadContactTimes
         $date = $this->date($day);
         [$from, $to] = $this->bounds($date);
 
+        $person = User::withTrashed()->find($userId);
         $waits = Lead::query()
             ->where('contacted_by', $userId)
             ->whereNotNull('assigned_at')
             ->where('contacted_at', '>=', $from)
             ->where('contacted_at', '<', $to)
             ->get(['assigned_at', 'contacted_at'])
-            ->map(fn (Lead $l) => $l->contacted_at->getTimestamp() - $l->assigned_at->getTimestamp())
-            ->filter(fn (int $s) => $s >= 0);
+            ->map(fn (Lead $l) => $l->waitSeconds($person))
+            ->filter(fn (?int $s) => $s !== null);
 
         $existing = LeadContactAverage::where('user_id', $userId)->whereDate('date', $date)->first();
 

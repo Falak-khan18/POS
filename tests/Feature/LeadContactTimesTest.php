@@ -25,8 +25,11 @@ class LeadContactTimesTest extends TestCase
         $this->seed(RolePermissionSeeder::class);
         User::query()->update(['is_active' => false, 'receives_leads' => false]);
 
-        $this->eman = User::factory()->create(['name' => 'Eman', 'role_id' => 'officer', 'receives_leads' => true]);
-        $this->ali = User::factory()->create(['name' => 'Ali Raza', 'role_id' => 'officer', 'receives_leads' => true]);
+        // On shift around the clock, so waits here are plain clock time;
+        // LeadShiftsTest covers counting from the start of a shift.
+        $allDay = ['role_id' => 'officer', 'receives_leads' => true, 'shift_start' => '00:00', 'shift_end' => '00:00'];
+        $this->eman = User::factory()->create(['name' => 'Eman'] + $allDay);
+        $this->ali = User::factory()->create(['name' => 'Ali Raza'] + $allDay);
     }
 
     /** A lead assigned to $to at $assigned (UTC), then moved to Contacted $after minutes later. */

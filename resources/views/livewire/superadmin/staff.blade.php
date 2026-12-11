@@ -342,6 +342,58 @@ new #[Layout('components.layouts.super')] class extends Component {
                 : 'They keep the leads they already have.');
     }
 
+    /**
+     * Change when somebody's shift starts or ends ("HH:MM", institute clock).
+     * New leads go only to people on shift; see LeadRotation.
+     */
+    public function setShift(int $id, string $which, string $value): void
+    {
+        abort_unless(in_array($which, ['start', 'end'], true), 422);
+        $u = User::findOrFail($id);
+        $value = substr(trim($value), 0, 5);
+        if (! preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $value)) {
+            $this->dispatch('bbt-toast', tone: 'warn', title: $u->name, msg: 'That is not a time.');
+
+            return;
+        }
+
+        $field = 'shift_'.$which;
+        $old = (string) $u->{$field};
+        if ($old === $value) {
+            return;
+        }
+        $u->forceFill([$field => $value])->save();
+        $this->auditShift($u, $field, $old, $value);
+
+        $this->dispatch('bbt-toast', tone: 'ok', title: $u->name, msg: 'Shift is now '.$u->shiftLabel().'.');
+    }
+
+    /** Switch one day of the week on or off in somebody's shift. */
+    public function toggleShiftDay(int $id, string $day): void
+    {
+        abort_unless(isset(User::SHIFT_DAYS[$day]), 422);
+        $u = User::findOrFail($id);
+        $old = (string) $u->shift_days;
+        $days = str_contains($old, $day) ? str_replace($day, '', $old) : $old.$day;
+        $days = implode('', array_intersect(array_keys(User::SHIFT_DAYS), str_split($days)));
+
+        $u->forceFill(['shift_days' => $days])->save();
+        $this->auditShift($u, 'shift_days', $old, $days);
+
+        $this->dispatch('bbt-toast', tone: 'ok', title: $u->name, msg: 'Shift is now '.$u->shiftLabel().'.');
+    }
+
+    private function auditShift(User $u, string $field, string $old, string $new): void
+    {
+        Audit::record('Shift changed', $this->actor(), [
+            'subject' => $u,
+            'subject_label' => $u->username.' · '.$u->name,
+            'field' => $field,
+            'old_value' => $old,
+            'new_value' => $new,
+        ]);
+    }
+
     public function cancelLeadsOff(): void
     {
         $this->leadsOffId = null;
@@ -403,7 +455,7 @@ new #[Layout('components.layouts.super')] class extends Component {
             <table class="table">
                 <thead>
                     <tr>
-                        <th>Account</th><th>Role</th><th>Last sign-in</th><th>Status</th><th>Gets leads</th>
+                        <th>Account</th><th>Role</th><th>Last sign-in</th><th>Status</th><th>Gets leads</th><th>Shift</th>
                         <th class="right actions-col">Actions</th>
                     </tr>
                 </thead>
@@ -447,6 +499,31 @@ new #[Layout('components.layouts.super')] class extends Component {
                                     </label>
                                 @endif
                             </td>
+                            <td>
+                                {{-- New leads go only to people on shift; outside it they wait for the next one. --}}
+                                @if ($u->trashed() || ! $u->receives_leads)
+                                    <span style="color:var(--faint)">—</span>
+                                @else
+                                    <div class="shift-edit">
+                                        <div style="display:flex;align-items:center;gap:6px">
+                                            <input type="time" class="input tnum shift-time" value="{{ $u->shift_start }}" aria-label="Shift starts"
+                                                   wire:change="setShift({{ $u->id }}, 'start', $event.target.value)">
+                                            <span style="color:var(--muted)">to</span>
+                                            <input type="time" class="input tnum shift-time" value="{{ $u->shift_end }}" aria-label="Shift ends"
+                                                   wire:change="setShift({{ $u->id }}, 'end', $event.target.value)">
+                                        </div>
+                                        <div class="shift-days">
+                                            @foreach (User::SHIFT_DAYS as $n => $day)
+                                                <button type="button" wire:click="toggleShiftDay({{ $u->id }}, '{{ $n }}')"
+                                                        class="{{ str_contains((string) $u->shift_days, (string) $n) ? 'is-on' : '' }}" title="{{ $day }}">{{ $day[0] }}</button>
+                                            @endforeach
+                                        </div>
+                                        @if ($u->is_active)
+                                            <div style="font-size:var(--fs-2xs);font-weight:600;color:{{ $u->onShift() ? 'var(--paid)' : 'var(--muted)' }}">{{ $u->onShift() ? 'On shift now' : 'Off shift now' }}</div>
+                                        @endif
+                                    </div>
+                                @endif
+                            </td>
                             <td class="right actions-col">
                                 @if ($u->trashed())
                                     <button class="btn btn-ghost btn-sm" wire:click="askRestore({{ $u->id }})">
@@ -479,7 +556,7 @@ new #[Layout('components.layouts.super')] class extends Component {
                             </td>
                         </tr>
                     @empty
-                        <x-ui.table-empty :cols="6" target="q,showRemoved">No accounts match.</x-ui.table-empty>
+                        <x-ui.table-empty :cols="7" target="q,showRemoved">No accounts match.</x-ui.table-empty>
                     @endforelse
                 </tbody>
             </table>

@@ -136,6 +136,17 @@ Schedule::command('leads:report-meta')
     ->onFailure(fn () => logger()->warning('Reporting lead outcomes to Meta failed — see leads:report-meta.'));
 
 /*
+| Leads that came in while nobody was on shift, to whoever is on shift now.
+| Every minute, so an overnight lead reaches somebody's list as the first shift
+| starts and its wait before contact is counted from then. A run with nothing
+| waiting, or nobody on shift, is a single small query.
+*/
+Schedule::command('leads:assign-queued')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->onFailure(fn () => logger()->warning('Handing out leads waiting for a shift failed — see leads:assign-queued.'));
+
+/*
 | Each person's average time to contact a lead, for yesterday and today. The
 | rows are kept up to date as leads are contacted; this settles yesterday once
 | it is over and picks up anything changed outside the Leads screen.
