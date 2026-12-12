@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Models\Lead;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Hands new leads out one at a time, in turn.
@@ -90,13 +92,14 @@ class LeadRotation
 
         $given = [];
         Lead::whereNull('assigned_to')->whereNotNull('queued_at')
-            ->orderBy('queued_at')->orderBy('id')->select('id')
-            ->chunkById(500, function ($leads) use (&$given) {
-                foreach ($leads as $lead) {
-                    $user = $this->next();
-                    Lead::whereKey($lead->id)->update(['assigned_to' => $user->id, 'assigned_at' => now(), 'queued_at' => null]);
-                    $given[$user->name] = ($given[$user->name] ?? 0) + 1;
+            ->orderBy('queued_at')->orderBy('id')->pluck('id')
+            ->each(function (int $id) use (&$given) {
+                $user = $this->next();
+                if (! $user) {
+                    return false; // The last shift ended part way; the rest keep waiting.
                 }
+                Lead::whereKey($id)->update(['assigned_to' => $user->id, 'assigned_at' => now(), 'queued_at' => null]);
+                $given[$user->name] = ($given[$user->name] ?? 0) + 1;
             });
 
         return $given;
@@ -130,21 +133,66 @@ class LeadRotation
 
         $given = [];
         Lead::open()->where('assigned_to', $from->id)
-            ->orderBy('created_at')->orderBy('id')->select('id')
-            ->chunkById(500, function ($leads) use (&$given) {
-                foreach ($leads as $lead) {
-                    $user = $this->next();
-                    if (! $user) {
-                        Lead::whereKey($lead->id)->update(['assigned_to' => null, 'assigned_at' => null, 'queued_at' => now()]);
-                        $given['Waiting for the next shift'] = ($given['Waiting for the next shift'] ?? 0) + 1;
+            ->orderBy('created_at')->orderBy('id')->pluck('id')
+            ->each(function (int $id) use (&$given) {
+                $user = $this->next();
+                if (! $user) {
+                    Lead::whereKey($id)->update(['assigned_to' => null, 'assigned_at' => null, 'queued_at' => now()]);
+                    $given['Waiting for the next shift'] = ($given['Waiting for the next shift'] ?? 0) + 1;
 
-                        continue;
-                    }
-                    Lead::whereKey($lead->id)->update(['assigned_to' => $user->id, 'assigned_at' => now()]);
-                    $given[$user->name] = ($given[$user->name] ?? 0) + 1;
+                    return;
                 }
+                Lead::whereKey($id)->update(['assigned_to' => $user->id, 'assigned_at' => now()]);
+                $given[$user->name] = ($given[$user->name] ?? 0) + 1;
             });
 
         return $given;
+    }
+
+    /**
+     * Share the unassigned leads in $leads out equally among $people, on shift
+     * or not, carrying on the turn from where it stands. Going stage by stage,
+     * oldest first, nobody gets more than one lead more than anybody else,
+     * overall or in any one stage.
+     *
+     * The ids are read up front rather than with chunkById(), which pages by id
+     * and so skips leads when they are in any other order: imported leads keep
+     * the date they arrived, which does not follow their ids.
+     *
+     * @param  Builder<Lead>  $leads
+     * @param  Collection<int, User>  $people
+     * @return array<string, int> How many each person got, by name.
+     */
+    public function shareOut(Builder $leads, Collection $people): array
+    {
+        if ($people->isEmpty()) {
+            return [];
+        }
+
+        $last = (int) Cache::get(self::LAST_KEY, 0);
+        [$before, $after] = $people->sortBy('id')->partition(fn (User $u) => $u->id <= $last);
+        $turns = $after->concat($before)->values();
+
+        return DB::transaction(function () use ($leads, $turns) {
+            $ids = $leads->whereNull('assigned_to')
+                ->orderBy('stage')->orderBy('created_at')->orderBy('id')
+                ->lockForUpdate()->pluck('id');
+            if ($ids->isEmpty()) {
+                return [];
+            }
+
+            $given = [];
+            foreach ($turns as $i => $user) {
+                $theirs = $ids->nth($turns->count(), $i);
+                foreach ($theirs->chunk(500) as $chunk) {
+                    Lead::whereIn('id', $chunk->all())
+                        ->update(['assigned_to' => $user->id, 'assigned_at' => now(), 'queued_at' => null]);
+                }
+                $given[$user->name] = ($given[$user->name] ?? 0) + $theirs->count();
+            }
+            Cache::forever(self::LAST_KEY, $turns[($ids->count() - 1) % $turns->count()]->id);
+
+            return $given;
+        });
     }
 }

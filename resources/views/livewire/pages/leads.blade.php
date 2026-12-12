@@ -2,8 +2,10 @@
 
 use App\Models\Lead;
 use App\Models\User;
+use App\Services\Audit;
 use App\Services\LeadRotation;
 use App\Support\Format;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\Volt\Component;
 use Livewire\WithPagination;
 
@@ -42,6 +44,15 @@ new class extends Component {
     public string $fNotes = '';
 
     public string $formError = '';
+
+    // ---- Share equally ------------------------------------------------------
+    public bool $shareOpen = false;
+
+    /** Ids of the people the unassigned leads are shared between. */
+    public array $sharePeople = [];
+
+    /** Whether won, closed, not interested and not eligible leads are shared too. */
+    public bool $shareFinished = true;
 
     public function setTab(string $tab): void
     {
@@ -164,6 +175,54 @@ new class extends Component {
             msg: $to ? 'Assigned to '.$to->name.'.' : 'No longer assigned to anyone.');
     }
 
+    /** Ask who to share the unassigned leads between: everyone who gets leads, to start with. */
+    public function openShare(LeadRotation $rotation): void
+    {
+        $this->authorizeShare();
+        $this->sharePeople = $rotation->members()->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $this->shareFinished = true;
+        $this->shareOpen = true;
+    }
+
+    /** Share every unassigned lead equally between the people ticked. */
+    public function shareEqually(LeadRotation $rotation): void
+    {
+        $this->authorizeShare();
+
+        $people = $rotation->members()->whereIn('id', array_map('intval', $this->sharePeople));
+        if ($people->isEmpty()) {
+            return;
+        }
+
+        $given = $rotation->shareOut($this->shareable(), $people);
+        $this->shareOpen = false;
+
+        if ($given) {
+            Audit::record('Unassigned leads shared out', auth()->user(), [
+                'subject_label' => array_sum($given).' leads',
+                'field' => 'assigned_to',
+                'context' => ['leads' => array_sum($given), 'given' => $given],
+            ]);
+        }
+
+        $this->resetPage();
+        $this->dispatch('bbt-toast', tone: $given ? 'ok' : 'warn',
+            title: $given ? number_format(array_sum($given)).' leads shared out' : 'Nothing to share',
+            msg: $given
+                ? collect($given)->map(fn ($n, $name) => "{$name} {$n}")->implode(', ').'.'
+                : 'Every lead is already assigned.');
+    }
+
+    private function authorizeShare(): void
+    {
+        abort_unless(auth()->user()->can('leads.manage') && auth()->user()->can('leads.all'), 403);
+    }
+
+    private function shareable(): Builder
+    {
+        return Lead::whereNull('assigned_to')->when(! $this->shareFinished, fn ($q) => $q->open());
+    }
+
     public function with(): array
     {
         $term = trim($this->q);
@@ -198,6 +257,9 @@ new class extends Component {
         return [
             'leads' => $leads, 'tabCounts' => $tabCounts, 'total' => (int) $counts->sum(),
             'seeAll' => $seeAll, 'staff' => $staff,
+            'unassigned' => $seeAll ? Lead::whereNull('assigned_to')->count() : 0,
+            'shareCount' => $seeAll && $this->shareOpen ? $this->shareable()->count() : 0,
+            'shareMembers' => $seeAll && $this->shareOpen ? app(LeadRotation::class)->members() : collect(),
             // Nobody has contacted a lead that is still unread.
             'showContacted' => $this->tab !== 'unread',
             // How long each lead waited, from reaching someone's list to being contacted.
@@ -233,6 +295,9 @@ new class extends Component {
                 </select>
             @endif
             <x-ui.busy target="q,owner" label="Searching…" />
+            @if ($seeAll && $unassigned > 0)
+                <button class="btn btn-ghost" wire:click="openShare" title="Share the leads nobody has been given"><x-icon name="users" :size="16" />Share equally <span class="tnum" style="opacity:.65">{{ number_format($unassigned) }}</span></button>
+            @endif
             <button class="btn btn-accent" wire:click="newLead"><x-icon name="plus" :size="16" />Add lead</button>
         </div>
     </div>
@@ -391,6 +456,49 @@ new class extends Component {
             @endif
         @endif
     </div>
+
+    {{-- Sharing the unassigned leads out equally --}}
+    @if ($seeAll && $shareOpen)
+        @php $picked = $shareMembers->whereIn('id', array_map('intval', $sharePeople))->count(); @endphp
+        <div class="drawer-backdrop" style="z-index:90" wire:click="$set('shareOpen', false)"></div>
+        <div style="position:fixed;z-index:91;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;pointer-events:none">
+            <div class="card" style="width:100%;max-width:470px;max-height:100%;overflow:auto;pointer-events:auto;padding:0">
+                <div style="padding:20px 22px;border-bottom:1px solid var(--border);background:var(--surface2)">
+                    <div style="font-size:var(--fs-md);font-weight:800;color:var(--ink)">Share unassigned leads equally</div>
+                </div>
+                <div style="padding:20px 22px;font-size:var(--fs-sm);color:var(--ink2);line-height:1.6">
+                    @if ($shareMembers->isEmpty())
+                        <div style="color:var(--due)">Nobody gets leads right now. Switch people on under “Gets leads” on the super admin Staff page first.</div>
+                    @else
+                        <div style="margin-bottom:10px">Share between:</div>
+                        @foreach ($shareMembers as $person)
+                            <label wire:key="share-{{ $person->id }}" style="display:flex;align-items:center;gap:10px;padding:6px 0;cursor:pointer">
+                                <input type="checkbox" value="{{ $person->id }}" wire:model.live="sharePeople">
+                                <span style="font-weight:600;color:var(--ink)">{{ $person->name }}</span>
+                            </label>
+                        @endforeach
+                        <label style="display:flex;align-items:center;gap:10px;padding:12px 0 0;margin-top:8px;border-top:1px solid var(--border);cursor:pointer">
+                            <input type="checkbox" wire:model.live="shareFinished">
+                            <span>Include finished leads (won, closed, not interested, not eligible)</span>
+                        </label>
+                        <div class="tnum" style="margin-top:14px">
+                            @if ($picked === 0)
+                                Tick at least one person.
+                            @else
+                                <b>{{ number_format($shareCount) }}</b> {{ \Illuminate\Support\Str::plural('lead', $shareCount) }} between {{ $picked }}:
+                                <b>{{ number_format(intdiv($shareCount, $picked)) }}{{ $shareCount % $picked ? ' or '.number_format(intdiv($shareCount, $picked) + 1) : '' }}</b> each.
+                            @endif
+                        </div>
+                        <div style="margin-top:6px;font-size:var(--fs-xs);color:var(--muted)">Leads already assigned stay where they are. This cannot be undone in one go.</div>
+                    @endif
+                </div>
+                <div style="display:flex;gap:8px;padding:16px 22px;border-top:1px solid var(--border);background:var(--surface2)">
+                    <button class="btn btn-ghost" wire:click="$set('shareOpen', false)">Cancel</button>
+                    <button class="btn btn-accent" style="margin-left:auto" wire:click="shareEqually" wire:loading.attr="disabled" @disabled($picked === 0 || $shareCount === 0)>Share equally</button>
+                </div>
+            </div>
+        </div>
+    @endif
 
     <div x-data="{ open: @entangle('formOpen') }">
         <template x-if="open">

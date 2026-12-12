@@ -221,6 +221,84 @@ class LeadAssignmentTest extends TestCase
         $this->assertSame($this->saiqa->id, $kept->fresh()->assigned_to);
     }
 
+    public function test_distribute_misses_no_lead_when_the_newest_were_imported_first(): void
+    {
+        // As the Meta backfill left them: the higher the id, the older the lead.
+        $rows = [];
+        for ($i = 0; $i < 1201; $i++) {
+            $at = now()->subMinutes($i);
+            $rows[] = ['name' => "L{$i}", 'source' => 'facebook', 'stage' => 'unread', 'stage_changed_at' => $at, 'created_at' => $at, 'updated_at' => $at];
+        }
+        foreach (array_chunk($rows, 100) as $chunk) {
+            Lead::insert($chunk);
+        }
+
+        $this->artisan('leads:distribute')->assertSuccessful();
+
+        $this->assertSame(0, Lead::whereNull('assigned_to')->count());
+        $this->assertSame([401, 400, 400], $this->held());
+        $this->assertSame($this->ali->id, app(LeadRotation::class)->peek()->id);
+    }
+
+    public function test_the_share_button_splits_every_stage_equally_on_shift_or_not(): void
+    {
+        $admin = User::factory()->create(['name' => 'Boss', 'role_id' => 'admin']);
+        $this->ali->update(['shift_days' => '']);
+        foreach (['unread', 'demo', 'won'] as $stage) {
+            foreach (range(1, 3) as $n) {
+                $this->lead("{$stage} {$n}", null, $stage);
+            }
+        }
+        $kept = $this->lead('Kept', $this->saiqa);
+
+        Volt::actingAs($admin)->test('pages.leads')
+            ->call('openShare')
+            ->assertSee('Share unassigned leads equally')
+            ->call('shareEqually')
+            ->assertSet('shareOpen', false);
+
+        $this->assertSame([3, 3, 4], $this->held());
+        $this->assertSame(1, Lead::where('assigned_to', $this->ali->id)->where('stage', 'won')->count());
+        $this->assertSame($this->saiqa->id, $kept->fresh()->assigned_to);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'Unassigned leads shared out']);
+    }
+
+    public function test_the_share_button_keeps_to_the_people_and_stages_picked(): void
+    {
+        $admin = User::factory()->create(['name' => 'Boss', 'role_id' => 'admin']);
+        foreach (['A', 'B', 'C', 'D'] as $name) {
+            $this->lead($name, null);
+        }
+        $won = $this->lead('Won', null, 'won');
+
+        Volt::actingAs($admin)->test('pages.leads')
+            ->call('openShare')
+            ->set('sharePeople', [(string) $this->eman->id, (string) $this->saiqa->id, (string) $admin->id])
+            ->set('shareFinished', false)
+            ->call('shareEqually');
+
+        $this->assertSame([2, 0, 2], $this->held());
+        $this->assertNull($won->fresh()->assigned_to);
+    }
+
+    public function test_an_officer_cannot_share_leads_out(): void
+    {
+        $this->lead('A', null);
+
+        Volt::actingAs($this->eman)->test('pages.leads')
+            ->assertDontSee('Share equally')
+            ->call('shareEqually')
+            ->assertForbidden();
+
+        $this->assertSame(1, Lead::whereNull('assigned_to')->count());
+    }
+
+    /** How many leads Eman, Ali and Saiqa each hold. */
+    private function held(): array
+    {
+        return array_map(fn (User $u) => Lead::where('assigned_to', $u->id)->count(), [$this->eman, $this->ali, $this->saiqa]);
+    }
+
     public function test_the_super_admin_sees_every_lead_with_who_holds_and_contacted_it(): void
     {
         $lead = $this->lead('Ayesha', $this->eman, 'contacted');
