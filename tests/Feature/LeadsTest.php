@@ -35,6 +35,7 @@ class LeadsTest extends TestCase
         $this->assertSame('unread', $lead->stage);
 
         Volt::actingAs($user)->test('pages.leads')
+            ->call('move', $lead->id, 'contacted')
             ->call('move', $lead->id, 'demo')
             ->call('setTab', 'demo')
             ->assertSee('Ayesha');
@@ -153,6 +154,7 @@ class LeadsTest extends TestCase
         $lead = Lead::create(['name' => 'Ayesha', 'source' => 'manual', 'stage' => 'unread', 'assigned_to' => $user->id]);
 
         Volt::actingAs($user)->test('pages.leads')
+            ->call('move', $lead->id, 'contacted')
             ->call('move', $lead->id, 'not_answering')
             ->call('setTab', 'not_answering')
             ->assertSee('Ayesha')
