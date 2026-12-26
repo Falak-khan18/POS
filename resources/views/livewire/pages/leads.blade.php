@@ -14,7 +14,7 @@ use Livewire\WithPagination;
  * Leads: enquiries and where each one stands.
  *
  * One tab per step of the follow-up. A lead lands on Initial (Unread) and is
- * moved along by hand; the last two tabs each hold two outcomes.
+ * moved along by hand: first to Contacted, and from there to any other tab.
  *
  * Staff see the leads assigned to them, plus the earlier leads nobody has been
  * given yet; the first to move one of those takes it. `leads.all` sees everyone's, along with
@@ -137,8 +137,13 @@ new class extends Component {
         if ($lead->stage === $stage) {
             return;
         }
+        if (! $lead->canMoveTo($stage)) {
+            $this->dispatch('bbt-toast', tone: 'warn', title: $lead->name, msg: 'Move it to Contacted first, then to '.Lead::STAGES[$stage].'.');
 
-        // Moving a lead out of Initial (Unread), to any stage, notes this login
+            return;
+        }
+
+        // Moving a lead out of Initial (Unread) notes this login
         // as having contacted it (see Lead::booted), which is not always the
         // person it is assigned to.
         $changes = ['stage' => $stage, 'stage_changed_at' => now()];
@@ -263,7 +268,6 @@ new class extends Component {
 
         $counts = $mine()->selectRaw('stage, count(*) as n')->groupBy('stage')->pluck('n', 'stage');
         $tabCounts = collect(Lead::TABS)->map(fn ($t) => (int) $counts->only($t[1])->sum());
-        $tabCounts['contacted'] = $mine()->inTab('contacted')->count();
 
         $leads = $mine()->inTab($this->tab)
             ->with(['assignee:id,name', 'contacter:id,name,shift_start,shift_end,shift_days', 'commenter:id,name'])
@@ -472,7 +476,7 @@ new class extends Component {
                             <td data-label="Stage">
                                 <select class="select lead-stage" wire:change="move({{ $lead->id }}, $event.target.value)">
                                     @foreach (Lead::STAGES as $key => $label)
-                                        <option value="{{ $key }}" @selected($lead->stage === $key)>{{ $label }}</option>
+                                        <option value="{{ $key }}" @selected($lead->stage === $key) @disabled(! $lead->canMoveTo($key))>{{ $label }}</option>
                                     @endforeach
                                 </select>
                                 {{-- Whether Meta has been told how this lead turned out. --}}

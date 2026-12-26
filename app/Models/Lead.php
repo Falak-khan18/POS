@@ -90,10 +90,8 @@ class Lead extends Model
             if ($lead->assigned_to !== null) {
                 $lead->queued_at = null;
             }
-            // A lead past Initial (Unread) has been contacted, whichever stage
-            // it went to: one called and found not interested goes straight
-            // there without stopping at Contacted. Noted once, by whoever
-            // moved it, or its assignee when nobody is logged in.
+            // A lead past Initial (Unread) has been contacted. Noted once, by
+            // whoever moved it, or its assignee when nobody is logged in.
             if ($lead->stage !== 'unread' && $lead->contacted_at === null) {
                 $lead->contacted_at = now();
                 $lead->contacted_by ??= auth()->id() ?? $lead->assigned_to;
@@ -195,17 +193,21 @@ class Lead extends Model
     }
 
     /**
-     * The leads one tab of the Leads screen lists. Contacted lists every lead
-     * that has been contacted, whatever stage it has moved on to since, so a
-     * lead also in Not interested or Won shows there too.
+     * Whether the lead may go to that stage from the one it is in. Out of
+     * Initial (Unread) the only way is Contacted; from there on, anywhere.
+     */
+    public function canMoveTo(string $stage): bool
+    {
+        return $this->stage !== 'unread' || in_array($stage, ['unread', 'contacted'], true);
+    }
+
+    /**
+     * The leads one tab of the Leads screen lists: those in its stage now. A
+     * lead moved on from Contacted leaves that tab, though who contacted it
+     * and when stay noted on it.
      */
     public function scopeInTab(Builder $q, string $tab): Builder
     {
-        if ($tab === 'contacted') {
-            return $q->where(fn ($w) => $w->where('stage', 'contacted')
-                ->orWhere(fn ($c) => $c->whereNotNull('contacted_at')->where('stage', '!=', 'unread')));
-        }
-
         return $q->whereIn('stage', self::TABS[$tab][1] ?? [$tab]);
     }
 

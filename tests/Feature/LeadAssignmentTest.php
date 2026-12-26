@@ -127,7 +127,7 @@ class LeadAssignmentTest extends TestCase
             ->assertDontSee('Ayesha');
     }
 
-    public function test_a_lead_moved_out_of_initial_to_any_stage_counts_as_contacted(): void
+    public function test_a_lead_moved_on_through_contacted_is_listed_under_its_own_stage_only(): void
     {
         $called = $this->lead('Ayesha', $this->eman);
         $keen = $this->lead('Bilal', $this->eman);
@@ -135,7 +135,9 @@ class LeadAssignmentTest extends TestCase
 
         $this->travelTo(now()->startOfMinute());
         Volt::actingAs($this->eman)->test('pages.leads')
+            ->call('move', $called->id, 'contacted')
             ->call('move', $called->id, 'not_interested')
+            ->call('move', $keen->id, 'contacted')
             ->call('move', $keen->id, 'interested');
 
         foreach ([$called, $keen] as $lead) {
@@ -145,14 +147,54 @@ class LeadAssignmentTest extends TestCase
         }
         $this->assertNull($waiting->fresh()->contacted_at);
 
-        // Listed under Contacted as well as their own stage; one still in
-        // Initial is not.
+        // Each is listed under its own stage only.
         Volt::actingAs($this->eman)->test('pages.leads')
             ->call('setTab', 'contacted')
-            ->assertSee('Ayesha')->assertSee('Bilal')->assertDontSee('Danish')
-            ->assertViewHas('tabCounts', fn ($c) => $c['contacted'] === 2 && $c['not_interested'] === 1)
+            ->assertDontSee('Ayesha')->assertDontSee('Bilal')->assertDontSee('Danish')
+            ->assertViewHas('tabCounts', fn ($c) => $c['contacted'] === 0 && $c['not_interested'] === 1)
             ->call('setTab', 'not_interested')
             ->assertSee('Ayesha')->assertDontSee('Bilal');
+    }
+
+    public function test_a_lead_in_initial_can_only_go_to_contacted_first(): void
+    {
+        $lead = $this->lead('Ayesha', $this->eman);
+        $page = Volt::actingAs($this->eman)->test('pages.leads');
+
+        foreach (array_diff(array_keys(Lead::STAGES), ['unread', 'contacted']) as $stage) {
+            $page->call('move', $lead->id, $stage)->assertDispatched('bbt-toast', tone: 'warn');
+            $this->assertSame('unread', $lead->fresh()->stage);
+            $this->assertNull($lead->fresh()->contacted_at);
+        }
+
+        // Greyed out in the picker too, until the lead has been contacted.
+        $page->assertSeeHtml('<option value="won"  disabled>')
+            ->call('move', $lead->id, 'contacted')
+            ->call('setTab', 'contacted')
+            ->assertDontSeeHtml('<option value="won"  disabled>');
+
+        foreach (array_diff(array_keys(Lead::STAGES), ['unread', 'contacted']) as $stage) {
+            $page->call('move', $lead->id, $stage);
+            $this->assertSame($stage, $lead->fresh()->stage);
+        }
+    }
+
+    public function test_a_lead_moved_on_from_contacted_leaves_the_contacted_tab(): void
+    {
+        $lead = $this->lead('Ayesha', $this->eman);
+
+        Volt::actingAs($this->eman)->test('pages.leads')
+            ->call('move', $lead->id, 'contacted')
+            ->call('setTab', 'contacted')
+            ->assertSee('Ayesha')
+            ->assertViewHas('tabCounts', fn ($c) => $c['unread'] === 0 && $c['contacted'] === 1)
+            ->call('move', $lead->id, 'interested')
+            ->assertDontSee('Ayesha')
+            ->assertViewHas('tabCounts', fn ($c) => $c['contacted'] === 0 && $c['interested'] === 1)
+            ->call('setTab', 'interested')
+            ->assertSee('Ayesha');
+
+        $this->assertSame($this->eman->id, $lead->fresh()->contacted_by);
     }
 
     public function test_moving_a_lead_on_again_keeps_who_first_contacted_it_and_when(): void
