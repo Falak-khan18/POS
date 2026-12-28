@@ -30,6 +30,7 @@ new #[Layout('components.layouts.super')] class extends Component {
         'outline_shared' => 'unpaid',
         'demo' => 'unpaid',
         'interested' => 'paid',
+        'low_cost' => 'unpaid',
         'not_interested' => 'overdue',
         'not_eligible' => 'cancelled',
         'won' => 'paid',
