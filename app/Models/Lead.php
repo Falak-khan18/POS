@@ -25,6 +25,7 @@ class Lead extends Model
         'outline_shared' => 'Outline shared',
         'demo' => 'Demo / workshop',
         'interested' => 'Interested',
+        'low_cost' => 'Low cost',
         'not_interested' => 'Not interested',
         'not_eligible' => 'Not eligible',
         'won' => 'Won',
@@ -34,18 +35,18 @@ class Lead extends Model
     /** Stages a lead is finished in: nobody is working it any more. */
     public const FINISHED = ['won', 'closed', 'not_interested', 'not_eligible'];
 
-    /** The tabs on the Leads screen, each showing one or more stages. */
+    /**
+     * The tabs on the Leads screen, each a step of the work and the stages it
+     * covers. The exact stage shows on each lead; why is in its comment.
+     */
     public const TABS = [
-        'unread' => ['Initial (Unread)', ['unread']],
+        'unread' => ['New', ['unread']],
         'contacted' => ['Contacted', ['contacted']],
+        // On its own, as it is the list of people to call back.
         'not_answering' => ['Not answering', ['not_answering']],
-        'outline_shared' => ['Outline shared', ['outline_shared']],
-        'demo' => ['Demo / workshop', ['demo']],
-        'interested' => ['Interested', ['interested']],
-        'not_interested' => ['Not interested', ['not_interested']],
-        'not_eligible' => ['Not eligible', ['not_eligible']],
+        'follow_up' => ['Follow-up', ['outline_shared', 'demo', 'interested', 'low_cost']],
         'won' => ['Won', ['won']],
-        'closed' => ['Closed', ['closed']],
+        'closed' => ['Closed', ['not_interested', 'not_eligible', 'closed']],
     ];
 
     /** How far back the Leads screen and its export look, by when a lead came in. */
@@ -202,9 +203,9 @@ class Lead extends Model
     }
 
     /**
-     * The leads one tab of the Leads screen lists: those in its stage now. A
-     * lead moved on from Contacted leaves that tab, though who contacted it
-     * and when stay noted on it.
+     * The leads one tab of the Leads screen lists: those in one of its stages
+     * now. A lead moved on from Contacted leaves that tab, though who contacted
+     * it and when stay noted on it.
      */
     public function scopeInTab(Builder $q, string $tab): Builder
     {

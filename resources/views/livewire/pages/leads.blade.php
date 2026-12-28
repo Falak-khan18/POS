@@ -13,8 +13,8 @@ use Livewire\WithPagination;
 /**
  * Leads: enquiries and where each one stands.
  *
- * One tab per step of the follow-up. A lead lands on Initial (Unread) and is
- * moved along by hand: first to Contacted, and from there to any other tab.
+ * One tab per step of the work (Lead::TABS). A lead lands on New, Unread, and is
+ * moved along by hand: first to Contacted, and from there to any other stage.
  *
  * Staff see the leads assigned to them, plus the earlier leads nobody has been
  * given yet; the first to move one of those takes it. `leads.all` sees everyone's, along with
@@ -125,7 +125,7 @@ new class extends Component {
 
         $this->formOpen = false;
         $this->tab = 'unread';
-        $this->dispatch('bbt-toast', tone: 'ok', title: 'Lead added', msg: $name.' is in Initial (Unread).');
+        $this->dispatch('bbt-toast', tone: 'ok', title: 'Lead added', msg: $name.' is in New.');
     }
 
     public function move(int $id, string $stage): void
@@ -155,7 +155,8 @@ new class extends Component {
 
         $lead->update($changes);
 
-        $this->dispatch('bbt-toast', tone: 'ok', title: $lead->name, msg: 'Moved to '.Lead::STAGES[$stage].'.');
+        $this->dispatch('bbt-toast', tone: 'ok', title: $lead->name, msg: 'Moved to '.Lead::STAGES[$stage].'.'
+            .(in_array($stage, Lead::TABS['closed'][1], true) && blank($lead->comment) ? ' Add a comment to say why.' : ''));
     }
 
     /**
@@ -475,8 +476,12 @@ new class extends Component {
                             @endif
                             <td data-label="Stage">
                                 <select class="select lead-stage" wire:change="move({{ $lead->id }}, $event.target.value)">
-                                    @foreach (Lead::STAGES as $key => $label)
-                                        <option value="{{ $key }}" @selected($lead->stage === $key) @disabled(! $lead->canMoveTo($key))>{{ $label }}</option>
+                                    @foreach (Lead::TABS as [$group, $stages])
+                                        <optgroup label="{{ $group }}">
+                                            @foreach ($stages as $key)
+                                                <option value="{{ $key }}" @selected($lead->stage === $key) @disabled(! $lead->canMoveTo($key))>{{ Lead::STAGES[$key] }}</option>
+                                            @endforeach
+                                        </optgroup>
                                     @endforeach
                                 </select>
                                 {{-- Whether Meta has been told how this lead turned out. --}}
@@ -556,7 +561,7 @@ new class extends Component {
                         <div class="drawer-head-icon"><x-icon name="users" :size="19" /></div>
                         <div class="drawer-head-text">
                             <div class="drawer-head-title">Add lead</div>
-                            <div class="drawer-head-sub">It starts in Initial (Unread).</div>
+                            <div class="drawer-head-sub">It starts in New.</div>
                         </div>
                         <button class="btn-icon" @click="open=false"><x-icon name="x" :size="18" /></button>
                     </div>

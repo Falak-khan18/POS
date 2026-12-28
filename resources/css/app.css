@@ -297,7 +297,7 @@ td.tnum, th.tnum { white-space: nowrap; }
    four lines in a squeezed column; the stage picker needs room for its longest label. */
 .table td.lead-interest { min-width:170px; }
 .lead-stage { min-width:160px; }
-/* Leads tabs: each stage has its own colour. Tinted until chosen, solid when it is. */
+/* Leads tabs: each has its own colour. Tinted until chosen, solid when it is. */
 .lead-tab { --tab:var(--navy); background:color-mix(in srgb, var(--tab) 10%, var(--surface));
   border-color:color-mix(in srgb, var(--tab) 35%, var(--surface)); color:var(--tab); }
 .lead-tab:hover { background:color-mix(in srgb, var(--tab) 18%, var(--surface)); }
@@ -306,11 +306,7 @@ td.tnum, th.tnum { white-space: nowrap; }
 .lead-tab[data-tab="unread"] { --tab:#2563eb; }
 .lead-tab[data-tab="contacted"] { --tab:#0891b2; }
 .lead-tab[data-tab="not_answering"] { --tab:#ea580c; }
-.lead-tab[data-tab="outline_shared"] { --tab:#7c3aed; }
-.lead-tab[data-tab="demo"] { --tab:#c026d3; }
-.lead-tab[data-tab="interested"] { --tab:#d97706; }
-.lead-tab[data-tab="not_interested"] { --tab:#dc2626; }
-.lead-tab[data-tab="not_eligible"] { --tab:#78716c; }
+.lead-tab[data-tab="follow_up"] { --tab:#d97706; }
 .lead-tab[data-tab="won"] { --tab:#059669; }
 .lead-tab[data-tab="closed"] { --tab:#475569; }
 /* Shift hours and days on the super admin's Staff page. */

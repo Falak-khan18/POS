@@ -151,8 +151,8 @@ class LeadAssignmentTest extends TestCase
         Volt::actingAs($this->eman)->test('pages.leads')
             ->call('setTab', 'contacted')
             ->assertDontSee('Ayesha')->assertDontSee('Bilal')->assertDontSee('Danish')
-            ->assertViewHas('tabCounts', fn ($c) => $c['contacted'] === 0 && $c['not_interested'] === 1)
-            ->call('setTab', 'not_interested')
+            ->assertViewHas('tabCounts', fn ($c) => $c['contacted'] === 0 && $c['closed'] === 1)
+            ->call('setTab', 'closed')
             ->assertSee('Ayesha')->assertDontSee('Bilal');
     }
 
@@ -190,8 +190,8 @@ class LeadAssignmentTest extends TestCase
             ->assertViewHas('tabCounts', fn ($c) => $c['unread'] === 0 && $c['contacted'] === 1)
             ->call('move', $lead->id, 'interested')
             ->assertDontSee('Ayesha')
-            ->assertViewHas('tabCounts', fn ($c) => $c['contacted'] === 0 && $c['interested'] === 1)
-            ->call('setTab', 'interested')
+            ->assertViewHas('tabCounts', fn ($c) => $c['contacted'] === 0 && $c['follow_up'] === 1)
+            ->call('setTab', 'follow_up')
             ->assertSee('Ayesha');
 
         $this->assertSame($this->eman->id, $lead->fresh()->contacted_by);

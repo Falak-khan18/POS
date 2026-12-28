@@ -37,7 +37,7 @@ class LeadsTest extends TestCase
         Volt::actingAs($user)->test('pages.leads')
             ->call('move', $lead->id, 'contacted')
             ->call('move', $lead->id, 'demo')
-            ->call('setTab', 'demo')
+            ->call('setTab', 'follow_up')
             ->assertSee('Ayesha');
 
         $this->assertSame('demo', $lead->fresh()->stage);
@@ -161,6 +161,27 @@ class LeadsTest extends TestCase
             ->assertSee('Not answering');
 
         $this->assertSame('not_answering', $lead->fresh()->stage);
+    }
+
+    public function test_a_lead_with_a_fee_problem_goes_to_low_cost_and_stays_open(): void
+    {
+        $user = $this->admin();
+        $lead = Lead::create(['name' => 'Ayesha', 'source' => 'manual', 'stage' => 'contacted', 'assigned_to' => $user->id]);
+
+        Volt::actingAs($user)->test('pages.leads')
+            ->call('move', $lead->id, 'low_cost')
+            ->assertViewHas('tabCounts', fn ($c) => $c['contacted'] === 0 && $c['follow_up'] === 1)
+            ->call('setTab', 'follow_up')
+            ->assertSee('Ayesha')
+            ->assertSee('Low cost');
+
+        $this->assertSame('low_cost', $lead->fresh()->stage);
+        $this->assertTrue(Lead::open()->whereKey($lead->id)->exists());
+    }
+
+    public function test_every_stage_is_under_exactly_one_tab(): void
+    {
+        $this->assertEqualsCanonicalizing(array_keys(Lead::STAGES), array_merge(...array_column(Lead::TABS, 1)));
     }
 
     public function test_the_export_holds_the_leads_in_the_chosen_tab_and_search(): void
