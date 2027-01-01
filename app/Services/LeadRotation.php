@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Hands new leads out one at a time, in turn.
+ * Hands new leads out one at a time, in turn, more of them to whoever wins more.
  *
  * The people in the rotation are the active staff the super admin has
  * switched on for leads on the Staff page (`receives_leads`) and whose role
@@ -19,6 +19,12 @@ use Illuminate\Support\Facades\DB;
  * remembered between leads is who got the last one; the next goes to the
  * person after them, and round again. Somebody added, deactivated or moved to
  * another role joins or leaves on the very next lead.
+ *
+ * Each person's share follows the leads they won in the last WON_DAYS days
+ * (shares()). With equal wins everybody gets a turn each. Otherwise the turns
+ * are weighted and spread out: everyone builds up credit by their share with
+ * every lead, whoever has most gets it, and it costs them the total. Credits
+ * start afresh whenever the people on shift change.
  *
  * The marker lives in the cache, as the Meta pull's cursor does. Losing it
  * costs nothing but the turn starting again from the first person.
@@ -30,6 +36,16 @@ use Illuminate\Support\Facades\DB;
 class LeadRotation
 {
     private const LAST_KEY = 'leads.rotation.last_user';
+
+    private const CREDIT_KEY = 'leads.rotation.credit';
+
+    /** How far back won leads count towards somebody's share. */
+    public const WON_DAYS = 90;
+
+    /** The share of somebody with no wins, and of whoever has the most. */
+    private const MIN_SHARE = 10;
+
+    private const MAX_SHARE = 30;
 
     /** @var Collection<int, User>|null */
     private ?Collection $members = null;
@@ -51,13 +67,64 @@ class LeadRotation
         return $this->members()->filter(fn (User $u) => $u->onShift())->values();
     }
 
+    /** Leads each person won in the last WON_DAYS days, by user id. */
+    public function wins(): Collection
+    {
+        return Lead::where('stage', 'won')->whereNotNull('assigned_to')
+            ->where('stage_changed_at', '>=', now()->subDays(self::WON_DAYS))
+            ->selectRaw('assigned_to, count(*) as n')->groupBy('assigned_to')
+            ->pluck('n', 'assigned_to')->map(fn ($n) => (int) $n);
+    }
+
+    /**
+     * How big a share of new leads each of $people gets, by user id: most for
+     * whoever won the most, three times that of somebody who won none, and the
+     * rest in between. Nobody drops to nothing, or they could never climb back.
+     *
+     * @return array<int, int>
+     */
+    public function shares(Collection $people): array
+    {
+        $wins = $this->wins();
+        $most = (int) $people->max(fn (User $u) => $wins[$u->id] ?? 0);
+
+        return $people->mapWithKeys(fn (User $u) => [$u->id => self::MIN_SHARE + ($most === 0 ? 0
+            : (int) round((self::MAX_SHARE - self::MIN_SHARE) * ($wins[$u->id] ?? 0) / $most))])->all();
+    }
+
+    /**
+     * Whose turn it is, and everyone's credit once they have had it. Equal
+     * credit goes to the person after whoever got the last lead.
+     *
+     * @return array{0: User|null, 1: array{people: string, credit: array<int, int>}|null}
+     */
+    private function turn(): array
+    {
+        $people = $this->onShift();
+        if ($people->isEmpty()) {
+            return [null, null];
+        }
+
+        $shares = $this->shares($people);
+        $key = $people->pluck('id')->implode(',');
+        $saved = Cache::get(self::CREDIT_KEY);
+        $credit = ($saved['people'] ?? null) === $key ? $saved['credit'] : [];
+        foreach ($shares as $id => $share) {
+            $credit[$id] = ($credit[$id] ?? 0) + $share;
+        }
+
+        $last = (int) Cache::get(self::LAST_KEY, 0);
+        $first = $people->filter(fn (User $u) => $credit[$u->id] === max($credit));
+        $user = $first->firstWhere('id', '>', $last) ?? $first->first();
+        $credit[$user->id] -= array_sum($shares);
+
+        return [$user, ['people' => $key, 'credit' => $credit]];
+    }
+
     /** Whose turn it is, without moving the turn on. Null when nobody is on shift. */
     public function peek(): ?User
     {
-        $members = $this->onShift();
-        $last = (int) Cache::get(self::LAST_KEY, 0);
-
-        return $members->firstWhere('id', '>', $last) ?? $members->first();
+        return $this->turn()[0];
     }
 
     /**
@@ -108,8 +175,9 @@ class LeadRotation
     /** Whose turn it is, and move the turn on. Null when nobody on shift takes leads. */
     public function next(): ?User
     {
-        $user = $this->peek();
+        [$user, $credit] = $this->turn();
         if ($user) {
+            Cache::forever(self::CREDIT_KEY, $credit);
             Cache::forever(self::LAST_KEY, $user->id);
         }
 
@@ -190,6 +258,7 @@ class LeadRotation
                 }
                 $given[$user->name] = ($given[$user->name] ?? 0) + $theirs->count();
             }
+            Cache::forget(self::CREDIT_KEY);
             Cache::forever(self::LAST_KEY, $turns[($ids->count() - 1) % $turns->count()]->id);
 
             return $given;

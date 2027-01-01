@@ -92,6 +92,8 @@ new #[Layout('components.layouts.super')] class extends Component {
             ->selectRaw('contacted_by, count(*) as n')->groupBy('contacted_by')->pluck('n', 'contacted_by');
 
         $members = $rotation->members();
+        $shares = $rotation->shares($members);
+        $recentWins = $rotation->wins();
 
         return [
             'leads' => $leads,
@@ -103,6 +105,8 @@ new #[Layout('components.layouts.super')] class extends Component {
                 'held' => (int) ($held[$u->id]->n ?? 0),
                 'won' => (int) ($held[$u->id]->won ?? 0),
                 'contacted' => (int) ($contacted[$u->id] ?? 0),
+                'share' => (int) round(100 * $shares[$u->id] / array_sum($shares)),
+                'recentWins' => (int) ($recentWins[$u->id] ?? 0),
             ]),
             'unassigned' => (int) ($held[0]->n ?? 0),
             'queued' => Lead::whereNull('assigned_to')->whereNotNull('queued_at')->count(),
@@ -157,6 +161,7 @@ new #[Layout('components.layouts.super')] class extends Component {
                     <div><b>{{ number_format($row['held']) }}</b><span>Leads</span></div>
                     <div><b>{{ number_format($row['contacted']) }}</b><span>Contacted</span></div>
                     <div><b>{{ number_format($row['won']) }}</b><span>Won</span></div>
+                    <div title="Share of new leads when everyone is on shift: {{ $row['recentWins'] }} won in the last {{ LeadRotation::WON_DAYS }} days. More wins, more leads."><b>{{ $row['share'] }}%</b><span>New leads</span></div>
                 </div>
             </button>
         @endforeach
