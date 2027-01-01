@@ -306,6 +306,7 @@ td.tnum, th.tnum { white-space: nowrap; }
 .lead-tab[data-tab="unread"] { --tab:#2563eb; }
 .lead-tab[data-tab="contacted"] { --tab:#0891b2; }
 .lead-tab[data-tab="not_answering"] { --tab:#ea580c; }
+.lead-tab[data-tab="due"] { --tab:#be123c; }
 .lead-tab[data-tab="follow_up"] { --tab:#d97706; }
 .lead-tab[data-tab="won"] { --tab:#059669; }
 .lead-tab[data-tab="closed"] { --tab:#475569; }

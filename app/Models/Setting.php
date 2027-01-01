@@ -12,6 +12,7 @@ class Setting extends Model
     protected $fillable = [
         'name', 'bank', 'account', 'iban', 'next_challan_serial', 'twofa_required',
         'lead_whatsapp_message', 'lead_whatsapp_number',
+        'lead_news_message', 'lead_news_at',
     ];
 
     /**
@@ -22,6 +23,11 @@ class Setting extends Model
     public const DEFAULT_LEAD_WHATSAPP = "Assalam o Alaikum {name}!\n\n"
         .'This is {officer} from {institute}. Thank you for your interest in {course}. '
         .'We would love to tell you more about it. When is a good time to talk?';
+
+    /** What the button says on the Follow up now list when there is no news to tell. */
+    public const DEFAULT_LEAD_FOLLOW_UP = "Assalam o Alaikum {name}!\n\n"
+        .'This is {officer} from {institute}. I am following up on your interest in {course}. '
+        .'Do you have any questions, or would you like to reserve your seat?';
 
     /** The message the WhatsApp button types out, before a lead's details go in. */
     public function leadWhatsappMessage(): string
@@ -44,6 +50,7 @@ class Setting extends Model
     protected $casts = [
         'next_challan_serial' => 'integer',
         'twofa_required' => 'boolean',
+        'lead_news_at' => 'datetime',
     ];
 
     /**

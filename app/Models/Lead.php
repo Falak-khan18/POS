@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\LeadContactTimes;
 use App\Support\Clock;
 use App\Support\Contact;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -49,6 +50,17 @@ class Lead extends Model
         'closed' => ['Closed', ['not_interested', 'not_eligible', 'closed']],
     ];
 
+    /**
+     * The Follow up now list: not a stage but a pick from several, so it is
+     * kept out of TABS. See scopeDue().
+     */
+    public const DUE_TAB = 'due';
+
+    public const DUE_LABEL = 'Follow up now';
+
+    /** Days without a word after which a Follow-up lead is due another. */
+    public const FOLLOW_UP_DAYS = 3;
+
     /** How far back the Leads screen and its export look, by when a lead came in. */
     public const PERIODS = [
         'today' => 'Today',
@@ -64,7 +76,7 @@ class Lead extends Model
     protected $fillable = [
         'name', 'phone', 'email', 'source', 'external_id', 'course_interest',
         'notes', 'stage', 'stage_changed_at', 'created_by',
-        'assigned_to', 'assigned_at', 'queued_at', 'contacted_by', 'contacted_at',
+        'assigned_to', 'assigned_at', 'queued_at', 'contacted_by', 'contacted_at', 'followed_up_at',
         'comment', 'commented_by', 'commented_at',
     ];
 
@@ -73,6 +85,7 @@ class Lead extends Model
         'assigned_at' => 'datetime',
         'queued_at' => 'datetime',
         'contacted_at' => 'datetime',
+        'followed_up_at' => 'datetime',
         'meta_reported_at' => 'datetime',
         'commented_at' => 'datetime',
     ];
@@ -209,7 +222,46 @@ class Lead extends Model
      */
     public function scopeInTab(Builder $q, string $tab): Builder
     {
+        if ($tab === self::DUE_TAB) {
+            return $q->due(Setting::current()->lead_news_at);
+        }
+
         return $q->whereIn('stage', self::TABS[$tab][1] ?? [$tab]);
+    }
+
+    /** The name of a tab, or null if there is no such tab. */
+    public static function tabLabel(string $tab): ?string
+    {
+        return $tab === self::DUE_TAB ? self::DUE_LABEL : (self::TABS[$tab][0] ?? null);
+    }
+
+    /**
+     * Leads to get back to now: those in Follow-up (outline shared, demo,
+     * interested, low cost) nobody has touched for FOLLOW_UP_DAYS, and, once
+     * there is news, all of those and the not eligible ones who have not been
+     * told it. Following a lead up, or moving it, takes it off the list.
+     */
+    public function scopeDue(Builder $q, ?CarbonInterface $newsAt): Builder
+    {
+        $untouchedSince = fn ($w, CarbonInterface $at) => $w
+            ->whereRaw('coalesce(stage_changed_at, leads.created_at) < ?', [$at->format('Y-m-d H:i:s')])
+            ->where(fn ($f) => $f->whereNull('followed_up_at')->orWhere('followed_up_at', '<', $at));
+
+        $quiet = now()->subDays(self::FOLLOW_UP_DAYS);
+        $since = $newsAt && $newsAt->greaterThan($quiet) ? $newsAt : $quiet;
+
+        return $q->where(fn ($w) => $w
+            ->where(fn ($f) => $untouchedSince($f->whereIn('stage', self::TABS['follow_up'][1]), $since))
+            ->when($newsAt, fn ($w) => $w->orWhere(
+                fn ($f) => $untouchedSince($f->where('stage', 'not_eligible'), $newsAt))));
+    }
+
+    /** Whether the lead was last touched before the news, so has not been told it. */
+    public function awaitsNews(?CarbonInterface $newsAt): bool
+    {
+        $touched = collect([$this->stage_changed_at ?? $this->created_at, $this->followed_up_at])->filter()->max();
+
+        return $newsAt !== null && ($touched === null || $touched->lessThan($newsAt));
     }
 
     /**

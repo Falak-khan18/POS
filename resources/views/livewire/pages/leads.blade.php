@@ -61,9 +61,14 @@ new class extends Component {
     /** Whether won, closed, not interested and not eligible leads are shared too. */
     public bool $shareFinished = true;
 
+    // ---- News for earlier leads ---------------------------------------------
+    public bool $newsOpen = false;
+
+    public string $newsText = '';
+
     public function setTab(string $tab): void
     {
-        if (isset(Lead::TABS[$tab])) {
+        if (Lead::tabLabel($tab) !== null) {
             $this->tab = $tab;
             $this->resetPage();
         }
@@ -162,14 +167,65 @@ new class extends Component {
     /**
      * The WhatsApp button was pressed: the link has opened WhatsApp with the
      * message typed. A lead still in Initial (Unread) counts as contacted now,
-     * by whoever pressed it; one further along stays where it is.
+     * by whoever pressed it; one further along stays where it is, followed up.
      */
     public function whatsappOpened(int $id): void
     {
         $lead = Lead::visibleTo(auth()->user())->findOrFail($id);
         if ($lead->stage === 'unread') {
             $this->move($id, 'contacted');
+        } else {
+            $lead->update(['followed_up_at' => now()]);
         }
+    }
+
+    /** Followed up some other way, such as a call: off the Follow up now list. */
+    public function followedUp(int $id): void
+    {
+        abort_unless(auth()->user()->can('leads.manage'), 403);
+
+        $lead = Lead::visibleTo(auth()->user())->findOrFail($id);
+        $lead->update(['followed_up_at' => now()]);
+        $this->dispatch('bbt-toast', tone: 'ok', title: $lead->name, msg: 'Marked as followed up.');
+    }
+
+    public function openNews(): void
+    {
+        $this->authorizeShare();
+        $this->resetErrorBag();
+        $this->newsText = (string) Setting::current()->lead_news_message;
+        $this->newsOpen = true;
+    }
+
+    /** Put the earlier leads on the Follow up now list, with this message to send them. */
+    public function announceNews(): void
+    {
+        $this->authorizeShare();
+        $text = mb_substr(trim($this->newsText), 0, 2000);
+        if ($text === '') {
+            $this->addError('newsText', 'Write the message to send first.');
+
+            return;
+        }
+
+        Setting::current()->update(['lead_news_message' => $text, 'lead_news_at' => now()]);
+        Audit::record('News announced to earlier leads', auth()->user(), [
+            'subject_label' => 'Leads', 'field' => 'lead_news_message', 'context' => ['message' => $text],
+        ]);
+
+        $this->newsOpen = false;
+        $this->setTab(Lead::DUE_TAB);
+        $this->dispatch('bbt-toast', tone: 'ok', title: 'News is ready to send', msg: 'Earlier leads are in '.Lead::DUE_LABEL.'.');
+    }
+
+    /** Stop sending the news; the list goes back to leads left quiet. */
+    public function stopNews(): void
+    {
+        $this->authorizeShare();
+        Setting::current()->update(['lead_news_message' => null, 'lead_news_at' => null]);
+        Audit::record('News to earlier leads stopped', auth()->user(), ['subject_label' => 'Leads', 'field' => 'lead_news_message']);
+        $this->newsOpen = false;
+        $this->dispatch('bbt-toast', tone: 'ok', title: 'News stopped', msg: 'It is no longer offered to leads.');
     }
 
     /** Write, change or clear the lead's comment. */
@@ -281,6 +337,9 @@ new class extends Component {
         return [
             'waTemplate' => $settings->leadWhatsappMessage(), 'institute' => (string) $settings->name,
             'waFrom' => $settings->leadWhatsappNumberLocal(),
+            'followUpTemplate' => Setting::DEFAULT_LEAD_FOLLOW_UP,
+            'news' => $settings->lead_news_message, 'newsAt' => $settings->lead_news_at,
+            'dueCount' => $mine()->inTab(Lead::DUE_TAB)->count(),
             'leads' => $leads, 'tabCounts' => $tabCounts, 'total' => (int) $counts->sum(),
             'seeAll' => $seeAll, 'staff' => $staff,
             'unassigned' => $seeAll ? Lead::whereNull('assigned_to')->count() : 0,
@@ -330,6 +389,9 @@ new class extends Component {
             @if ($seeAll && $unassigned > 0)
                 <button class="btn btn-ghost" wire:click="openShare" title="Share the leads nobody has been given"><x-icon name="users" :size="16" />Share equally <span class="tnum" style="opacity:.65">{{ number_format($unassigned) }}</span></button>
             @endif
+            @if ($seeAll)
+                <button class="btn btn-ghost" wire:click="openNews" title="Tell earlier leads about a new course, batch or discount"><x-icon name="plus" :size="16" />Announce news</button>
+            @endif
             {{-- The leads in this tab, with the search and filters above. --}}
             <a href="{{ route('leads.export', array_filter(['tab' => $tab, 'q' => trim($q), 'owner' => $owner, 'period' => $period], fn ($v) => $v !== '')) }}"
                class="btn btn-ghost" title="Download the leads in this tab, with the search and filters you have chosen">
@@ -340,6 +402,12 @@ new class extends Component {
     </div>
 
     <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
+        <button wire:click="setTab('{{ Lead::DUE_TAB }}')" data-tab="{{ Lead::DUE_TAB }}"
+                class="btn btn-sm lead-tab {{ $tab === Lead::DUE_TAB ? 'is-active' : '' }}"
+                title="Follow-up leads left quiet for {{ Lead::FOLLOW_UP_DAYS }} days, and earlier leads who have not been told the latest news">
+            {{ Lead::DUE_LABEL }}
+            <span class="tnum" style="opacity:.65;margin-left:4px">{{ number_format($dueCount) }}</span>
+        </button>
         @foreach (Lead::TABS as $key => [$label])
             <button wire:click="setTab('{{ $key }}')" data-tab="{{ $key }}"
                     class="btn btn-sm lead-tab {{ $tab === $key ? 'is-active' : '' }}">
@@ -352,7 +420,7 @@ new class extends Component {
     <div class="panel scroll-x" wire:loading.class="is-busy" wire:target="q,setTab,owner,period,gotoPage,nextPage,previousPage">
         @if ($leads->isEmpty())
             <div class="empty-state" style="padding:40px">
-                {{ $q !== '' ? 'No leads match that search.' : 'No leads in '.Lead::TABS[$tab][0].($period !== '' ? ' for '.strtolower($this::PERIODS[$period] ?? '') : '').'.' }}
+                {{ $q !== '' ? 'No leads match that search.' : 'No leads in '.Lead::tabLabel($tab).($period !== '' ? ' for '.strtolower($this::PERIODS[$period] ?? '') : '').'.' }}
             </div>
         @else
             <table class="table table-cards">
@@ -404,7 +472,7 @@ new class extends Component {
                                 <div>
                                     <div style="white-space:nowrap">{{ $lead->phone ?? '—' }}</div>
                                     @if ($lead->email)<div style="font-size:var(--fs-2xs);color:var(--muted);word-break:break-all">{{ $lead->email }}</div>@endif
-                                    @php $waUrl = $lead->whatsappUrl($waTemplate, $institute, auth()->user()->name); @endphp
+                                    @php $waUrl = $lead->whatsappUrl($tab !== Lead::DUE_TAB ? $waTemplate : ($news && $lead->awaitsNews($newsAt) ? $news : $followUpTemplate), $institute, auth()->user()->name); @endphp
                                     @if ($waUrl)
                                         {{-- Opens WhatsApp with the message typed; staff press Send there. --}}
                                         <a href="{{ $waUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-whatsapp"
@@ -414,6 +482,12 @@ new class extends Component {
                                             WhatsApp
                                         </a>
                                         @if ($waFrom)<div class="tnum" style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px;white-space:nowrap">from {{ $waFrom }}</div>@endif
+                                    @endif
+                                    @if ($tab === Lead::DUE_TAB)
+                                        <button class="btn btn-sm btn-ghost" style="margin-top:4px" wire:click="followedUp({{ $lead->id }})" title="Called them, or reached them another way">Followed up</button>
+                                    @endif
+                                    @if ($lead->followed_up_at)
+                                        <div style="font-size:var(--fs-2xs);color:var(--muted);margin-top:3px;white-space:nowrap">Followed up {{ Format::dateTime($lead->followed_up_at) }}</div>
                                     @endif
                                 </div>
                             </td>
@@ -508,6 +582,32 @@ new class extends Component {
             @endif
         @endif
     </div>
+
+    {{-- News to tell earlier leads --}}
+    @if ($seeAll && $newsOpen)
+        <div class="drawer-backdrop" style="z-index:90" wire:click="$set('newsOpen', false)"></div>
+        <div style="position:fixed;z-index:91;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;pointer-events:none">
+            <div class="card" style="width:100%;max-width:520px;max-height:100%;overflow:auto;pointer-events:auto;padding:0">
+                <div style="padding:20px 22px;border-bottom:1px solid var(--border);background:var(--surface2)">
+                    <div style="font-size:var(--fs-md);font-weight:800;color:var(--ink)">Announce news to earlier leads</div>
+                </div>
+                <div style="padding:20px 22px;font-size:var(--fs-sm);color:var(--ink2);line-height:1.6">
+                    <label class="label" for="lead-news">Message</label>
+                    <textarea id="lead-news" class="input" rows="6" maxlength="2000" wire:model="newsText" placeholder="Assalam o Alaikum {name}! A new batch is starting at {institute}…"></textarea>
+                    @error('newsText')<div style="font-size:var(--fs-xs);color:var(--over);margin-top:6px">{{ $message }}</div>@enderror
+                    <div style="margin-top:10px;font-size:var(--fs-xs);color:var(--muted)">
+                        Every lead in Follow-up or marked Not eligible goes on the {{ Lead::DUE_LABEL }} list of whoever it is assigned to, with this message typed in WhatsApp. Nothing is sent until they press Send.
+                        <b>{name}</b>, <b>{course}</b>, <b>{institute}</b> and <b>{officer}</b> are filled in.
+                    </div>
+                </div>
+                <div style="display:flex;gap:8px;padding:16px 22px;border-top:1px solid var(--border);background:var(--surface2)">
+                    <button class="btn btn-ghost" wire:click="$set('newsOpen', false)">Cancel</button>
+                    @if ($newsAt)<button class="btn btn-ghost" wire:click="stopNews">Stop current news</button>@endif
+                    <button class="btn btn-accent" style="margin-left:auto" wire:click="announceNews" wire:loading.attr="disabled">Announce</button>
+                </div>
+            </div>
+        </div>
+    @endif
 
     {{-- Sharing the unassigned leads out equally --}}
     @if ($seeAll && $shareOpen)

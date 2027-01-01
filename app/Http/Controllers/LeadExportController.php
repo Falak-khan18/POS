@@ -20,7 +20,7 @@ class LeadExportController extends Controller
     {
         $user = $request->user();
         $tab = (string) $request->query('tab', 'unread');
-        abort_unless(isset(Lead::TABS[$tab]), 404);
+        abort_unless(Lead::tabLabel($tab) !== null, 404);
         $seeAll = $user->can('leads.all');
 
         $leads = Lead::filteredFor($user, (string) $request->query('owner', ''), (string) $request->query('period', ''))
@@ -30,7 +30,7 @@ class LeadExportController extends Controller
             ->latest()
             ->get();
 
-        $filename = 'BBT Leads - '.Lead::TABS[$tab][0].'.csv';
+        $filename = 'BBT Leads - '.Lead::tabLabel($tab).'.csv';
 
         return Download::named(response()->streamDownload(function () use ($leads, $seeAll) {
             echo Csv::BOM;
