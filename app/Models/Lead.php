@@ -355,6 +355,15 @@ class Lead extends Model
         return 'https://wa.me/'.preg_replace('/\D+/', '', $phone).'?text='.rawurlencode($text);
     }
 
+    /**
+     * The same chat and message, opened straight in WhatsApp Web. For PCs: the
+     * wa.me link stops there on a page asking which WhatsApp to continue in.
+     */
+    public static function whatsappWebUrl(string $whatsappUrl): string
+    {
+        return str_replace(['https://wa.me/', '?text='], ['https://web.whatsapp.com/send?phone=', '&text='], $whatsappUrl);
+    }
+
     public function stageLabel(): string
     {
         return self::STAGES[$this->stage] ?? $this->stage;

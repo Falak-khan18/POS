@@ -82,6 +82,9 @@ class LeadsTest extends TestCase
 
         $this->assertSame('https://wa.me/923001234567?text='.rawurlencode('Hi Ayesha, Sana here about Graphic Design at BBTI'), $url);
 
+        // On a PC, the same chat straight in WhatsApp Web.
+        $this->assertSame('https://web.whatsapp.com/send?phone=923001234567&text='.rawurlencode('Hi Ayesha, Sana here about Graphic Design at BBTI'), Lead::whatsappWebUrl($url));
+
         // No course asked about, and no number WhatsApp could reach.
         $this->assertStringEndsWith(rawurlencode('about our courses'), (new Lead(['name' => 'A', 'phone' => '+92 300 1234567']))->whatsappUrl('about {course}', 'x'));
         $this->assertNull((new Lead(['name' => 'A', 'phone' => '0316842216']))->whatsappUrl('hi', 'x'));
@@ -96,6 +99,7 @@ class LeadsTest extends TestCase
 
         Volt::actingAs($user)->test('pages.leads')
             ->assertSee('https://wa.me/923001234567', false)
+            ->assertSee('data-web="https://web.whatsapp.com/send?phone=923001234567&amp;text=', false)
             ->call('whatsappOpened', $lead->id)
             ->call('whatsappOpened', $later->id);
 
